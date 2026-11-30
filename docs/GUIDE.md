@@ -10,10 +10,12 @@ Installation is in [Setup](SETUP.md). Edge cases and workarounds are in
 2. Pick one or more models from the chips above the prompt (the ☑ and ☐ icons
    at the bottom of their left-hand column select and deselect every chip at
    once), and a [shape](#shape).
-3. **Enrich prompt** has the LLM write several **prompt variants** from your
-   words (3 by default), which you can edit or drop. Skip it and your prompt is
-   sent as written. **From image…** starts from a picture instead: a vision
-   LLM describes it, and your text steers what it focuses on.
+3. **Enrich prompt…** opens a dialog where the LLM helps you write the
+   prompt: first you [develop it](#developing-a-prompt) into one prompt you are
+   happy with, then the LLM writes several **prompt variants** from it (3 by
+   default), which you can edit or drop. Skip it and your prompt is sent as
+   written. **From image…** starts from a picture instead: a vision LLM
+   describes it, and your text steers what it focuses on.
 4. **Generate drafts** renders every prompt on every selected model, with
    **seeds each** different seeds (2 by default).
 
@@ -381,6 +383,8 @@ background details take over.
 | FLUX.3 klein 5.6B | 400 | 800 |
 | Qwen Image 2.1 Turbo | 400 | 800 |
 | Qwen Image 2512 | 400 | 800 |
+| MiniMax H3 Image | 400 | 800 |
+| MOSS Image | 400 | 800 |
 | Krea 2 Turbo | 350 | 700 |
 | Z-Image Turbo | 260 | 800 |
 | FLUX.1 schnell | 240 | 600 |
@@ -426,10 +430,10 @@ The one-line box under the prompt is for things you want kept *out* of the
 picture. It only appears when a selected model can use one: models running at
 CFG 1 can't.
 
-These models use negative prompts: Juggernaut XL, Qwen Image 2512, and the
+These models use negative prompts: Juggernaut XL, Qwen Image 2512, MOSS Image, and the
 Illustrious, Anima and SDXL models, except the few measured checkpoints that
 run at CFG 1. These don't: FLUX.3 klein, FLUX.2 klein, FLUX.1 schnell, Z-Image Turbo,
-Qwen Image 2.1 Turbo and Krea 2 Turbo, nor any model while its [speed LoRA](#speed-loras) is on.
+Qwen Image 2.1 Turbo, Krea 2 Turbo and MiniMax H3 Image, nor any model while its [speed LoRA](#speed-loras) is on.
 
 If you leave it empty, a sensible default is used. **Anything you type replaces
 the default** rather than adding to it, so include things like "bad hands,
@@ -437,15 +441,40 @@ watermark, lowres" yourself if you still want them.
 
 After **Enrich**, each prompt variant gets its own negative prompt next to it.
 
+## Developing a prompt
+
+The Enrich dialog works in two steps.
+
+1. **The prompt.** It starts as your words. **Develop** has the LLM rewrite it
+   to the direction you type beside it ("colder, blue hour", "tighter on the
+   face", "lose the cat"); press it with no direction to turn your words into
+   a full prompt. Each direction changes only what it asks for and keeps the
+   rest, including directions you gave earlier and anything you typed into
+   the prompt yourself. The directions so far are listed under the prompt, and
+   **Undo** takes back the last one. Each Develop is one LLM call, a few
+   seconds.
+2. **The variants.** When you are happy with the prompt, go on to the
+   variants: choose how many and the [variation](#variation), and **Write
+   variants**. That is one LLM call per prompt dialect. Read them, edit them or
+   drop the ones you don't want.
+
+**Use the prompt and variants** puts both in the composer, ready to generate.
+**Use the prompt only** puts just the prompt there. Either way **the developed
+prompt replaces what you typed** in the prompt box, so it is the **orig** that
+gets drafted beside the variants and the name the session goes by. **Cancel**
+changes nothing.
+
 ## Variation
 
-The **variation** menu next to Enrich decides how different the LLM's prompts
-are:
+The **variation** menu in the Enrich dialog decides how different the LLM's
+prompts are:
 
 - **explore** (default): each prompt tries a different composition, so you get
-  genuinely different pictures of the same idea.
-- **hold composition**: keeps the framing you described and varies only the
-  details. Chosen automatically after **From image…**.
+  genuinely different pictures of the same idea. It can undo a direction you
+  gave about the crop or the camera angle.
+- **hold composition**: keeps the framing the prompt describes and varies only
+  the details. Chosen automatically after **From image…**, and the better
+  choice once you have settled the framing.
 
 Your own prompt can go too, to every selected model. The **orig** line under
 the prompt box says whether it will: after Enrich it is in unless this session

@@ -172,6 +172,7 @@ async def run(keys: list[str], seeds: list[int], shapes: list[str],
                         clip_skip=spec.clip_skip,
                         loras=[l.model_dump() for l in spec.final.loras],
                         tiled_diffusion=spec.tiled_diffusion,
+                        tiled_decoding=spec.tiled_decoding,
                     )
                 except DrawThingsStalled:
                     row |= {"seconds": round(time.monotonic() - t0, 1), "empty": True}
@@ -232,7 +233,7 @@ def main() -> None:
     run_dir = asyncio.run(run(keys, [int(s) for s in args.seeds.split(",")],
                               args.shapes.split(","), args.steps,
                               lora_options=args.lora_options, aspect_size=args.aspect_size,
-                              run_dir=Path(args.run) if args.run else None))
+                              run_dir=Path(args.run).resolve() if args.run else None))
     if args.note:
         print(f"archived into {archive(run_dir, args.note)}")
     else:

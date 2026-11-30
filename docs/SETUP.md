@@ -40,8 +40,8 @@ space for two copies, so leave some room to spare.
 ## The models
 
 **From Draw Things' catalogue**: FLUX.3 klein, FLUX.2 klein, FLUX.1 schnell, Z-Image Turbo,
-Krea 2 Turbo, Juggernaut XL Ragnarok, Qwen Image 2.1 Turbo, Qwen Image 2512 and
-Qwen Image Edit. The setup script lists them by the names Draw Things' search
+Krea 2 Turbo, Juggernaut XL Ragnarok, Qwen Image 2.1 Turbo, Qwen Image 2512,
+Qwen Image Edit, MiniMax H3 Image and MOSS Image. The setup script lists them by the names Draw Things' search
 box finds them under, and they need no Civitai account.
 
 **One Qwen for drawing and editing:** Qwen Image 2.1 Turbo makes pictures and
@@ -149,6 +149,13 @@ What each can and can't do is in the [guide](GUIDE.md#animate).
       Use it for a single image you care about, not for trying things out.
       **Qwen Image 2.1 Turbo** is a separate, smaller Qwen model at under a
       minute per image, and the one to get if you get only one.
+    - **MiniMax H3 Image** draws larger pictures than the rest (2048 for a
+      finished image) and is slow: about a minute and a half per draft. It
+      is big too, about 26GB for the 4-bit build plus a 26GB text encoder,
+      which [MiniMax H3](#minimax-h3) already installs if you have it.
+    - **MOSS Image** is slow as well, about a minute and a half per draft,
+      because it runs at CFG 3 rather than a distilled few steps. About 14GB
+      for the 8-bit SFT build with its text encoder.
     - Download an upscaler under **Official Upscalers**: **4x UltraSharp**
       (~34MB). **Upscale** is disabled until one is installed.
     - Import any Illustrious, Anima or SDXL checkpoints you want from

@@ -24,7 +24,7 @@ tuned:
     label: JANKU Illustrious v7.77
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - e0f00f1e4aab4fc91fac0e462fdc7d550639332723cb537a014dba57aba68bac
+    - b329ed67892ef342c330a3512c1109d91d991337e103cc9adb8a582e6d5a27e1
     files:
     - 0d452975a9d7a87ffc2efac08db537fb4b0a34794ab604c1654a0724b06ff07b
     - 1dcddf10adc5d37e88ed7a553c26ffbbc10f575c73666b7670a74d37414b12ea
@@ -62,7 +62,7 @@ tuned:
   2883731:
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - 530147451d7db6b55b98f5847a7b5d1200f82a79c82e7e3ce948f2cc2e7b9f0a
+    - a3653dc3cbb75406dad20a6bedc7aac483b2120c47ba5a17d046c06a4b93d28c
     files:
     - 362848b34527b801edbbbf1f19751db144207ddcfaf3f7c6b6ea072e6c3eaf70
     - e0a6a8332d7c422eb198f0df8dd1b9492c0b305bd459fd4725ca3401a339e88c
@@ -102,7 +102,7 @@ tuned:
     label: CyberRealistic Illustrious Anime v5.0
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - fde953d98db6c648982865f23142ab5fef18a9f8e2051e814a90ef05eb55f859
+    - a93ae32ede3a26fc63168d01bdce44bc2f4c991a974ed65389a299b2e46d8eb5
     files:
     - 72588073a26ed9e3f80fd57301aff06b87454e9f6b94153dba38304670648ffd
     - bb3df4c5a5052d1f534e09c6ff494baceabfc112ce4b76a4645370f6399621ea
@@ -142,7 +142,7 @@ tuned:
     label: PerfectDeliberate v5.0a (artistic)
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - ea91e5c8f2780ceff9df3092c0f66e34713b4a72611740a6bdb801a2ea2196f9
+    - b16f09f44de05a05f022e250c4fa40c438900c0e2ded80f5f44c275db97c25c0
     files:
     - 54a1e454293f3e222b083e2327f3aeea96ed1ae0f4165a38db3aac3953c590d7
     - 58a61d86a56adfe9b3be44d44280a4e9ec280eca2109c8ab22fb107c0ccde2dc
@@ -176,7 +176,7 @@ tuned:
   3218603:
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - 7568a7616808506ffce3cd58d597d636f2a272170eb4ee29b860de5d45ddd5da
+    - ff37327c8b93d90a0b01e4dbd149d984240e555f7f472ff4af96565ad5f8b1e5
     files:
     - 7aa733818dc550c20f75fd91a3601e59c7e43e0489a5c92b4352523fa21b24d7
     - 9a81441fb4f616d39a399ac8f5e6cd81a3250a7d90c95210e2ec8d3ff2cab132
@@ -214,7 +214,7 @@ tuned:
   3262295:
     draw_things_version: sdxl_base_v0.9
     fingerprints:
-    - b5e305b975cf437eb0b786d6dc55fa2ec4d641061b310e567164b4a3d8146cf9
+    - 286a22b0e823c197397f0b5b3d2c9ac124f598c9d2425058e8f04d1b6a58bf88
     files:
     - 535eaeb9609c209320ad3c57035fbcceae9e2e7373babed213eb708cf2b25439
     - fdd1c3baa9b48046c81a1fa7374f78965359635b0a03d9d66200a1620f0b1cec
@@ -257,7 +257,7 @@ tuned:
   3334245:
     draw_things_version: cosmos2.5_2b
     fingerprints:
-    - ca4db6674cdaba039d759d263da4e89690d953b382e41b175cef824845c96488
+    - e4995866f641c122eeeaa6794f19500f0cba6db53a407730cf70a2f5002dc0ed
     files:
     - 6061c27b15162dda2b83eb9942038beee49f26608e03fbdccb5119e303948959
     - f0f81c6d2081fa9d070d4500179bd807bcbce46421b2ee5087c61c594700b978
@@ -319,3 +319,40 @@ tuned:
         strength: 0.3
       tiled_diffusion: true
       upscale_seconds: 214
+  3494297:
+    draw_things_version: sdxl_base_v0.9
+    fingerprints:
+    - 61f8db7c3e36078e53f11e0bc2807d6747ee6385b6b87a4561458732c20a2caa
+    files:
+    - 82d58abd9140f3a753bae00573b46a3f5ee5dd353bf0d12819f5b034262c0ba4
+    settings:
+      aspect_size: 1024
+      sampler: DPM++ 2M Karras
+      cfg: 6.0
+      clip_skip: 2
+      uses_negative_prompt: true
+      prompt_style: tags
+      prompt_guidance: |
+        Describe the picture in prose -- ordinary sentences, using Danbooru's
+        exact wording wherever it has a word for what you mean (1girl, twin
+        braids, from above, looking at viewer) and plain English wherever it does
+        not. Cover subject count first, then character and series when the
+        subject is a known character, appearance, clothing, expression and pose,
+        scene, lighting, composition, style. Say which subject has which feature
+        and where each thing is in sentences. No artist names.
+      prompt_budget:
+        full: 240
+        fading: 700
+      draft:
+        size: 768
+        steps: 14
+        cfg: 6.0
+        sampler: DPM++ 2M Karras
+      final:
+        size: 1536
+        steps: 20
+        strength: 0.5
+      upscale:
+        size: 2048
+        steps: 20
+        strength: 0.3

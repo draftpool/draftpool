@@ -199,3 +199,18 @@ async def test_img2video_leaves_wan_request_as_it_was(monkeypatch):
     p = sent[0]
     assert "shift_for_audio" not in p and "sampler_name" not in p
     assert p["loras"] == []
+
+
+def test_tiled_decoding_is_sent_explicitly_and_can_be_turned_off():
+    """MiniMax H3 Image draws a ~25px lattice over the whole frame when its
+    decode is tiled (research/h3-image/), so a model can turn it off -- and
+    the field is then sent as false, not left out, or Draw Things would use
+    whatever its own app has selected."""
+    def build(size, **kw):
+        return DrawThingsClient("http://x")._build_payload(
+            prompt="p", negative_prompt="", model_filename="m.ckpt", width=size,
+            height=size // 2, steps=4, cfg=1.0, seed=1, sampler=None, **kw)
+
+    assert build(2048)["tiled_decoding"] is True
+    assert build(2048, tiled_decoding=False)["tiled_decoding"] is False
+    assert "tiled_decoding" not in build(1024)

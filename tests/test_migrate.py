@@ -154,7 +154,7 @@ def test_no_tags_no_folder_no_git_means_nothing_happens(install, tmp_path):
 def test_startup_survives_a_failing_migration(monkeypatch, caplog):
     """Any step failing is logged, and the others still run.
 
-    All four are stubbed: run_on_startup acts on the real config otherwise.
+    All five are stubbed: run_on_startup acts on the real config otherwise.
     """
     def boom(**_):
         raise RuntimeError("disk on fire")
@@ -162,11 +162,13 @@ def test_startup_survives_a_failing_migration(monkeypatch, caplog):
     ran = []
     monkeypatch.delenv("DRAFTPOOL_NO_MIGRATE", raising=False)
     monkeypatch.setattr(migrate, "refresh_measured_models", lambda **_: [])
+    monkeypatch.setattr(migrate, "refingerprint_models", boom)
     monkeypatch.setattr(migrate, "migrate_dropped_models", boom)
     monkeypatch.setattr(migrate, "reclass_guessed_models", lambda **_: ran.append(0) or [])
     monkeypatch.setattr(migrate, "wire_installed_models", lambda **_: ran.append(1) or [])
     migrate.run_on_startup()
     assert "migration of dropped models failed" in caplog.text and ran == [0, 1]
+    assert "updating stored fingerprints failed" in caplog.text  # and wiring still ran
     monkeypatch.setattr(migrate, "migrate_dropped_models", lambda **_: ran.append(2) or [])
     monkeypatch.setattr(migrate, "reclass_guessed_models", boom)
     migrate.run_on_startup()
@@ -319,6 +321,11 @@ def test_the_classes_split_sdxl_by_name_and_refuse_what_fits_none():
     profiles = load_profiles()
     assert class_of({"file": "x_noobai_f16.ckpt", "version": "sdxl_base_v0.9"}, profiles) == "illustrious"
     assert class_of({"file": "big_love_f16.ckpt", "version": "sdxl_base_v0.9"}, profiles) == "sdxl"
+    # Civitai's short form for Illustrious, as a word of its own and not inside one
+    assert class_of({"file": "somemerge_il_v1_f16.ckpt", "name": "SomeMerge-IL-v1",
+                     "version": "sdxl_base_v0.9"}, profiles) == "illustrious"
+    assert class_of({"file": "pencil_vanilla_f16.ckpt", "version": "sdxl_base_v0.9"},
+                    profiles) == "sdxl"
     # Danbooru-trained but not Illustrious: tags, at base SDXL's own size
     assert class_of({"file": "animagine_xl_v3.1_q6p_q8p.ckpt", "name": "Animagine XL v3.1 (8-bit)",
                      "version": "sdxl_base_v0.9"}, profiles) == "animagine"
@@ -342,8 +349,12 @@ def test_a_civitai_download_is_recognised_whatever_draw_things_calls_it():
 # -- recognising the weights, whatever the import is called ---------------------------
 
 
-def _ckpt(path: Path, seed: str) -> str:
-    """A file shaped like Draw Things' .ckpt (SQLite, one `tensors` table); its fingerprint."""
+def _ckpt(path: Path, seed: str, big: bytes = b"x") -> str:
+    """A file shaped like Draw Things' .ckpt (SQLite, one `tensors` table); its fingerprint.
+
+    `seed` makes the small tensors (norms, biases), `big` the large one: a
+    merge that bakes LoRAs into a base changes only the large ones.
+    """
     import sqlite3
 
     from app.private_models import fingerprint
@@ -353,7 +364,7 @@ def _ckpt(path: Path, seed: str) -> str:
                 "datatype INTEGER, dim BLOB, data BLOB)")
     con.executemany("INSERT INTO tensors (name, data) VALUES (?, ?)",
                     [(f"norm-{i}", f"{seed}-{i}".encode()) for i in range(3)]
-                    + [("big", b"x" * 70000)])
+                    + [("big", big * (70000 // len(big)))])
     con.commit()
     con.close()
     return fingerprint(path)
@@ -407,6 +418,101 @@ def test_a_second_import_of_weights_already_installed_is_not_a_second_model(weig
     assert migrate.file_aliases(weights.data) == {}
     record = json.loads((weights.data / migrate.MARKER).read_text())["installed_models"]
     assert record["named_v1_f16.ckpt"]["how"] == "duplicate"
+
+
+def test_a_merge_on_a_configured_model_is_its_own_model_not_a_duplicate(weights):
+    """An Illustrious merge, a measured checkpoint with LoRAs baked in, had
+    every norm and bias of its base byte for byte and 858 of its 862 large
+    tensors changed. Fingerprinted on the small tensors alone it was recorded
+    as a second import of the base and never shown."""
+    _ckpt(weights.models / "named_oldname_f16.ckpt", "named")
+    _ckpt(weights.models / "namedmerge_v1_f16.ckpt", "named", big=b"merged")
+    _imports(weights, ("named_oldname_f16.ckpt", "x", "sdxl_base_v0.9"),
+             ("namedmerge_v1_f16.ckpt", "NamedMerge_v1", "sdxl_base_v0.9"))
+    assert weights.run() == ["namedmerge-v1"]
+    record = json.loads((weights.data / migrate.MARKER).read_text())["installed_models"]
+    assert record["namedmerge_v1_f16.ckpt"]["how"] == "sdxl"
+
+
+def test_a_merge_on_a_measured_version_is_not_credited_as_that_version(weights):
+    """Without its base installed, the same merge would have been set up as the
+    measured version: its name, and its Civitai credit on every publish."""
+    _ckpt(weights.models / "measuredmerge_f16.ckpt", "measured", big=b"merged")
+    _imports(weights, ("measuredmerge_f16.ckpt", "MeasuredMerge", "sdxl_base_v0.9"))
+    assert weights.run() == ["measuredmerge"]
+    spec = load_registry(weights.cfg).models["measuredmerge"]
+    assert (spec.label, spec.civitai_version_id) == ("MeasuredMerge", None)
+
+
+def _refingerprint(machine, record):
+    machine.data.mkdir(exist_ok=True)
+    (machine.data / migrate.MARKER).write_text(json.dumps({"installed_models": {
+        f: {"how": how, "key": key, "on": "2026-11-11"} for f, (how, key) in record.items()}}))
+    return migrate.refingerprint_models(config_path=machine.cfg, data_dir=machine.data,
+                                        tuned_path=machine.tuned)
+
+
+def test_an_install_decided_on_the_old_fingerprint_is_decided_again(weights):
+    """A record that took a merge for its base is dropped and the merge set up;
+    one that holds on the new fingerprint stays, and so does one with nothing
+    to check it against."""
+    from app.private_models import fingerprint, legacy_fingerprint
+
+    _ckpt(weights.models / "named_oldname_f16.ckpt", "named")
+    _ckpt(weights.models / "named_v1_f16.ckpt", "named")             # truly the same
+    _ckpt(weights.models / "namedmerge_v1_f16.ckpt", "named", big=b"merged")
+    _ckpt(weights.models / "private_new_f16.ckpt", "private")         # renamed, unverifiable
+    _imports(weights, ("named_oldname_f16.ckpt", "x", "sdxl_base_v0.9"),
+             ("named_v1_f16.ckpt", "Named_v1", "sdxl_base_v0.9"),
+             ("namedmerge_v1_f16.ckpt", "NamedMerge_v1", "sdxl_base_v0.9"),
+             ("private_new_f16.ckpt", "Private", "sdxl_base_v0.9"))
+    old_private = legacy_fingerprint(weights.models / "private_new_f16.ckpt")
+    weights.private.write_text("models:" + _model(
+        "private", "private_old_f16.ckpt", extra=f'\n    fingerprints: ["{old_private}"]'))
+    assert _refingerprint(weights, {
+        "named_oldname_f16.ckpt": ("configured", None),
+        "named_v1_f16.ckpt": ("duplicate", "named"),
+        "namedmerge_v1_f16.ckpt": ("duplicate", "named"),
+        "private_new_f16.ckpt": ("alias", "private")}) == ["namedmerge_v1_f16.ckpt"]
+    assert weights.run() == ["namedmerge-v1"]
+    record = json.loads((weights.data / migrate.MARKER).read_text())
+    assert record["fingerprints"] == migrate.FINGERPRINT_VERSION
+    assert {f: r["how"] for f, r in record["installed_models"].items()} == {
+        "named_oldname_f16.ckpt": "configured", "named_v1_f16.ckpt": "duplicate",
+        "namedmerge_v1_f16.ckpt": "sdxl", "private_new_f16.ckpt": "alias"}
+    # the kept alias's entry now carries the new fingerprint of the file it uses
+    spec = load_registry(weights.cfg).models["private"]
+    assert spec.fingerprints == [fingerprint(weights.models / "private_new_f16.ckpt")]
+
+
+def test_an_alias_the_new_fingerprint_disowns_is_dropped(weights):
+    """The shipped entry's fingerprint is the new one, so a renamed import that
+    is a merge on it is no longer that model."""
+    _ckpt(weights.models / "renamed_f16.ckpt", "named", big=b"merged")
+    _imports(weights, ("renamed_f16.ckpt", "Renamed", "sdxl_base_v0.9"))
+    assert _refingerprint(weights, {"renamed_f16.ckpt": ("alias", "named")}) == ["renamed_f16.ckpt"]
+    assert migrate.file_aliases(weights.data) == {}
+    assert weights.run() == ["renamed"]
+
+
+def test_stored_fingerprints_are_replaced_in_place_and_only_once(weights, monkeypatch):
+    from app.private_models import fingerprint, legacy_fingerprint
+
+    _ckpt(weights.models / "mine_f16.ckpt", "mine")
+    _imports(weights, ("mine_f16.ckpt", "Mine", "sdxl_base_v0.9"))
+    old = legacy_fingerprint(weights.models / "mine_f16.ckpt")
+    gone = "ab" * 32  # an import no longer installed: cannot be read again
+    weights.private.write_text("models:\n  # measured by hand, keep this comment"
+                               + _model("mine", "mine_f16.ckpt",
+                                        extra=f'\n    fingerprints: ["{old}", "{gone}"]'))
+    assert _refingerprint(weights, {"mine_f16.ckpt": ("configured", None)}) == []
+    text = weights.private.read_text()
+    assert "keep this comment" in text and old not in text
+    new = fingerprint(weights.models / "mine_f16.ckpt")
+    assert load_registry(weights.cfg).models["mine"].fingerprints == [new, gone]
+    monkeypatch.setattr(migrate, "fingerprint", lambda p: pytest.fail("read again"))
+    assert migrate.refingerprint_models(config_path=weights.cfg, data_dir=weights.data,
+                                        tuned_path=weights.tuned) == []
 
 
 def test_measured_weights_are_recognised_under_any_name(weights):

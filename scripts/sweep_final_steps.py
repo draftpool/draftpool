@@ -280,6 +280,7 @@ async def run(keys: list[str], seeds: list[int], scenes: list[str],
                         loras=([lora] if lora
                                else [l.model_dump() for l in spec.final.loras]),
                         tiled_diffusion=spec.tiled_diffusion,
+                        tiled_decoding=spec.tiled_decoding,
                     )
                     seconds = round(time.monotonic() - t0, 1)
                     keep(out / name, png)

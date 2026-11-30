@@ -363,7 +363,7 @@ models:
     # .ckpt cannot be matched by hash. Update it with the weights.
     civitai_version_id: 2982979
     # Draw Things' converted file, found under any name (ModelSpec.fingerprints)
-    fingerprints: ["2b9883a22277e17c6b3e15ecb371b000d1f440da607c057240f722828448d02b"]
+    fingerprints: ["64d73ce8d24782ad76ae963ca4717f01e581d78125bfc26ed1456dcde51fcd4d"]
     # Anima Base v1: Cosmos 2.5 (2B) architecture, NOT SDXL. SDXL LoRAs
     # (e.g. DMD2) are incompatible, and clip_skip does not apply.
     # Card: Euler a (or ER SDE), 24 steps, cfg 4-5.
@@ -542,7 +542,7 @@ models:
     # .ckpt cannot be matched by hash. Update it with the weights.
     civitai_version_id: 3004325
     # Draw Things' converted file, found under any name (ModelSpec.fingerprints)
-    fingerprints: ["8118469a243134878ed9584af1ae96e44ef7d1e3b92b29d8eb93140b3588902d"]
+    fingerprints: ["c852a11ce7ffeb5e131389dbaee4284ed98590829b64012fed543e91eed49a27"]
     # its guidance below calls these trigger tags required, so they lead every
     # prompt, enriched or hand-written
     quality_prefix: "anime, anime_coloring, anime_screenshot, masterpiece, best quality"
@@ -609,7 +609,7 @@ models:
     # .ckpt cannot be matched by hash. Update it with the weights.
     civitai_version_id: 3136380
     # Draw Things' converted file, found under any name (ModelSpec.fingerprints)
-    fingerprints: ["3701a3c10f08b3ad02683f1d8bd973c8f273725560d23bd409d0b737fd99032f"]
+    fingerprints: ["671bb41cae437f53379a89f6b4c25b7d768eb73833aa8fa1de7f547c3fe9d033"]
     # score tags are this model's own dial, per its guidance below
     quality_prefix: "masterpiece, best quality, highres, score_7, score_8, realistic"
     # as its guidance below requires, for generations that arrive without one
@@ -1062,6 +1062,123 @@ models:
         file: "qwen_image_edit_2511_lightning_4_step_v1.0_lora_f16.ckpt"
         stages: { final: { steps: 4 } }
     upscale: { size: 2048, steps: 8, strength: 0.3 }
+
+  minimax-h3-image:
+    label: "MiniMax H3 Image"
+    # The still-image sibling of the minimax-h3 video model, on its own
+    # architecture (Draw Things records version minimax_h3_image, its own
+    # VAE, and the Qwen3-VL 32B text encoder the video model already
+    # installed). Generates natively at about 16 megapixels, 4096x4096 to
+    # 6272x2688, distilled to 6 steps without guidance.
+    dt_filename: "minimax_h3_image_i4x.ckpt"
+    # MiniMax H3 Image, civitai.com/models/3045541 (CivitaiOfficial), version
+    # "H3 Image".
+    civitai_version_id: 3463368
+    # Draw Things' recommendation: DDIM Trailing, 6 steps, Text Guidance 1
+    # (and shift 3 with resolution-dependent shift off, which this client
+    # does not send for stills; see dt_client._build_payload, where this
+    # model is the one it was seen to change the image on).
+    sampler: "DDIM Trailing"
+    cfg: 1.0
+    uses_negative_prompt: false
+    prompt_style: prose
+    # Draw Things' note: "It expects a detailed English description of the
+    # whole image."
+    prompt_guidance: |
+      Write a detailed English description of the whole image in prose, 40-90
+      words: the subject and its appearance, what it is doing, the setting
+      and background, the lighting, the camera and composition, the style and
+      mood. Full sentences; front-load the subject. State the desired
+      qualities positively. Text that should appear in the image goes in
+      double quotes. No tag lists, no weighting syntax.
+    # Unmeasured: qwen-image-21-turbo's budget, the nearest text encoder.
+    prompt_budget: { full: 400, fading: 800 }
+    # Tiled decoding (the client's default at 2048 and up) leaves a regular
+    # ~25px lattice over the whole frame, at 4 steps and at 6; with it off the
+    # same 2752x1536 cell comes back clean. Shift 3 did not remove it
+    # (research/h3-image/). Draw Things' own configuration has it off.
+    tiled_decoding: false
+    # The widest shape at this budget, 2752x1536, drew one figure, clean, in
+    # ~104s at seed 1111 (research/aspect/minimax-h3-image). At a 1024 budget
+    # (1344x768) the figure's face melted: this model wants size.
+    aspect_size: 2048
+    # 1536 and not 1024, on the Faithful at 2048: over a 1024 draft it comes
+    # back soft (Laplacian 42 / 19 against 94 / 215 over 1536) and the market
+    # vendor's face is mush at 1:1. ~82s a draft against ~68s
+    # (research/draft-size/minimax-h3-image).
+    draft: { size: 1536, steps: 6 }
+    final: { size: 2048, steps: 6, strength: 0.5 }
+    # 4096 is the model's native size and comes back clean untiled: ~6 min
+    # (58s to enlarge, 291s for the pass), 0.994 correlation with its 2048
+    # source (research/h3-image/, probe_upscale.py).
+    upscale: { size: 4096, steps: 6, strength: 0.3 }
+
+  moss-image:
+    label: "MOSS Image"
+    # OpenMOSS's 5B DiT (Draw Things records version moss_image), with a
+    # Qwen3.5 9B text encoder and the FLUX.2 VAE. The SFT build, the one
+    # OpenMOSS recommend for generating; the Base beside it is for training.
+    # Undistilled: real CFG, tens of steps.
+    dt_filename: "moss_image_sft_i8x.ckpt"
+    # MOSS Image, civitai.com/models/3005406 (CivitaiOfficial), version "SFT".
+    civitai_version_id: 3409867
+    # Draw Things' recommendation: DDIM Trailing, 30 steps, Text Guidance 3,
+    # shift 5 with resolution-dependent shift off (shift is not sent for
+    # stills; dt_client._build_payload). OpenMOSS's own: flow-matching Euler,
+    # 50 steps or more, CFG 3 for a long prompt and higher for a short one.
+    sampler: "DDIM Trailing"
+    cfg: 3.0
+    uses_negative_prompt: true
+    # For a generation that arrives without one: OpenMOSS's recommended
+    # negative, which Draw Things also ships, less its "nsfw" -- what the
+    # picture may show is the user's call, not the model entry's.
+    negative_prefix: "worst quality, bad anatomy, watermark, jpeg artifact"
+    prompt_style: prose
+    # From OpenMOSS's user guide and prompt-enhancer skill: English prose
+    # describing the whole scene, text to be drawn quoted verbatim.
+    # It also takes Danbooru tags, but prose is what it is captioned on.
+    prompt_guidance: |
+      Write cohesive English prose describing the whole image, 40-100 words:
+      the subject and what it is doing, its appearance, the setting, the
+      camera and framing, the medium, the lighting, the materials, palette
+      and mood. Put spatial relations in words ("on the left", "behind the
+      counter"). Text that should appear in the image goes in double quotes,
+      verbatim. No quality tags, no tag lists, no weighting syntax.
+    # INFERRED: flux3-klein's budget. The text encoder takes 4K tokens, so the
+    # limit is the picture's attention, not truncation.
+    prompt_budget: { full: 400, fading: 800 }
+    # OpenMOSS recommend 1, 1.5 or 2 megapixels at any aspect ratio. The
+    # widest shape at this budget, 1344x768, drew one figure, clean, in ~86s
+    # at seed 1111 (research/aspect/moss-image).
+    aspect_size: 1024
+    # 1024 and not 768, on the Faithful (DRAFT-STEPS.md's rule): over a 768
+    # draft it comes back smooth and waxy at 1:1 -- skin, hair and the market
+    # vendor's shirt lose their texture (Laplacian 75 / 109 against 515 / 325
+    # over 1024). 12 steps and not 20: the Faithful over a 12-step draft is as
+    # sharp at 1:1 (freckles, lashes, shirt weave), ~89s a draft against
+    # ~145s; it is a different composition, not a worse one. ~7s a step at
+    # 1024 warm, since CFG 3 runs two passes (research/draft-size/moss-image).
+    #
+    # Two faster drafts were tried and not taken. CFG 1 halves the time (49s)
+    # but the draft stops following the prompt -- a scowl for a smile, the
+    # loupe a brass contraption, a muddy market -- and the Faithful, which
+    # repaints half, keeps all of it. 8 steps (~61s) keeps the 12-step
+    # composition and its detail at 1:1 but comes out darker throughout, and
+    # the Faithful keeps that exposure (brightness 56 / 73 against 73 / 80).
+    # 8 in the gear dialog is a fair trade if the darker look is wanted.
+    draft: { size: 1024, steps: 12 }
+    # Draw Things' 30 steps, not swept: the Faithfuls above ran the same 30
+    # (60 at strength 0.5) and are sharp at 1:1. At 1 megapixel, the first
+    # size OpenMOSS recommend. A Finalize should take ~3.5 min at the draft's
+    # 7s a step; not timed.
+    final: { size: 1024, steps: 30, strength: 0.5 }
+    # 2048 comes back clean without tiled diffusion (tiled decoding on, the
+    # client's default):
+    # hair and fabric repainted sharper than the enlarged source, no lattice,
+    # 0.978 correlation with it. 8s to enlarge, 127s for the pass
+    # (research/moss-image/, probe_upscale.py).
+    upscale: { size: 2048, steps: 15, strength: 0.3 }
+    upscale_seconds: 127
 
 # To add a model:
 #   1. Download it in Draw Things. The exact quantisation doesn't matter: the

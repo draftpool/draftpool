@@ -172,6 +172,15 @@
      the same head a written prompt has, so it reads as one more of them */
   #origLine { margin-top: 6px; }
   #origLine .vgroupHead { margin: 0; }
+  /* the Enrich dialog: two steps, each under a small heading, and the
+     directions already applied listed under the prompt they shaped */
+  .enStepHead { font-size: 12.5px; color: var(--muted); margin: 0 0 6px; }
+  .enStepHead b { color: var(--text); font-weight: 600; }
+  #enHistory { margin: 6px 0 0; padding-left: 22px; font-size: 12.5px; color: var(--muted); }
+  #enHistory li { margin: 1px 0; }
+  /* the written variants scroll on their own, so the buttons that use them
+     stay on screen */
+  #enVariants { max-height: 46vh; overflow-y: auto; padding-right: 4px; }
   #origLine.out { opacity: .75; }
   #origLine.out .vdrop { width: auto; padding: 0 8px; border-radius: 9px; border-color: var(--border); }
   #origLine.out .vdrop:hover { color: var(--text); border-color: var(--text); }
@@ -803,17 +812,10 @@
     </div>
 
     <div class="field">
-      <span class="secLabel" title="The LLM expands your instruction into several detailed prompt variants, one draft direction each. Everything on this row feeds that rewrite; nothing here is used if you generate straight from your own prompt.">enrich</span>
+      <span class="secLabel" title="The LLM helps you write the prompt: first you develop your words into one prompt, a direction at a time, then it writes several variants of it, one draft direction each. Nothing here is used if you generate straight from your own prompt.">enrich</span>
       <div class="fieldBody">
         <div class="row">
-          <label class="num" title="How many different detailed prompts the LLM writes from your instruction, per prompt dialect. Lowering it drops the extra boxes below; at 1 the generated prompts go entirely and only your own is left">prompt variants <input type="number" id="kVariants" value="3" min="1" max="8"></label>
-          <label class="num" title="How far the variants may travel from your prompt. Explore: each variant is built on a different principle of composition (rule of thirds, leading lines, negative space, chiaroscuro…), drawn from a rotating list so consecutive rounds are framed differently — right for a short instruction. Hold composition: every variant keeps the framing, camera angle, pose and layout your prompt already describes and varies only how deep the detail goes — right for a prompt read off an image, where the composition is the thing you are starting from">variation
-            <select id="enrichMode">
-              <option value="explore">explore</option>
-              <option value="hold">hold composition</option>
-            </select>
-          </label>
-          <button id="enrichBtn" title="The LLM expands your instruction into several detailed prompt variants, one draft direction each. Danbooru-trained models and plain-prose ones each get their own set, written in one go, so any mix of models can run together">Enrich prompt</button>
+          <button id="enrichBtn" title="Opens the Enrich dialog. First the LLM develops your words into one prompt, and you steer it with directions (&quot;colder, blue hour&quot;, &quot;lose the cat&quot;) until you are happy with it. Then it writes several variants from that prompt. Danbooru-trained models and plain-prose ones each get their own set, so any mix of models can run together">Enrich prompt…</button>
           <button id="imgBtn" class="secondary" title="Start from an image: a vision LLM writes a prompt describing it; your text above steers what to focus on">From image…</button>
           <input type="file" id="imgInput" accept="image/*" hidden>
           <img id="imgThumb" style="display:none;height:44px;border-radius:6px;border:1px solid var(--border)">
@@ -828,10 +830,10 @@
       <div class="fieldBody">
         <div class="row" id="generateRow">
           <label class="num" title="How many images to generate per prompt and model">seeds each <input type="number" id="seedsPer" value="2" min="1" max="8"></label>
-          <button id="generateBtn" title="Queue low-res drafts: every prompt variant × the models that read it × seeds. Your own prompt goes to every selected model, with each one's quality opener, unless its orig line under the prompt box says it is left out. At 1 variant × 1 seed your prompt is used exactly as written">Generate drafts</button>
+          <button id="generateBtn" title="Queue low-res drafts: every prompt variant × the models that read it × seeds. Your own prompt goes to every selected model, with each one's quality opener, unless its orig line under the prompt box says it is left out">Generate drafts</button>
           <span id="genCount"></span>
         </div>
-        <p class="hint">Without enrichment (or at 1 variant × 1 seed) your prompt is used exactly as written. Drafts are low-res previews; use "Faithful" to keep a draft's exact composition at high res.</p>
+        <p class="hint">Without enrichment your prompt is used exactly as written. Drafts are low-res previews; use "Faithful" to keep a draft's exact composition at high res.</p>
       </div>
     </div>
   </section>
@@ -887,7 +889,7 @@
   <ol>
     <li>Describe the image in a sentence or two and pick one or more models (greyed chips are not installed in Draw Things). A <b>negative prompt</b> box appears when a selected model reads one; it is optional, and what you type replaces the default.</li>
     <li>Pick a <b>shape</b>. The line under the buttons says the size each selected model will return.</li>
-    <li><b>Enrich prompt</b> writes several prompt variants; edit them freely, <b>×</b> drops one. <b>variation</b>: <i>explore</i> varies the composition, <i>hold composition</i> keeps your framing and varies the detail. With 1 variant × 1 seed your text is used exactly as written.</li>
+    <li><b>Enrich prompt…</b> opens a dialog in two steps. <b>Develop</b> rewrites your words into one prompt; give it a direction (“colder, blue hour”, “lose the cat”) and it changes only that, round after round, and you can edit the prompt by hand in between. When you are happy with it, <b>Write variants</b> writes several prompts from it. <b>variation</b>: <i>explore</i> varies the composition, <i>hold composition</i> keeps your framing and varies the detail. The developed prompt goes into the prompt box; edit the variants freely, <b>×</b> drops one.</li>
     <li><b>From image…</b> writes the prompt from an existing picture.</li>
     <li>Chips are grouped by dialect, <b>prose</b> and <b>danbooru</b>. A mixed selection gets a block of prompts for each, and every model renders only its own. Cards are badged <b>T1</b>/<b>P1</b> (or <b>V1</b> when one kind is on screen) for the prompt they came from, <b>orig</b> for your own text.</li>
     <li><b>Generate drafts</b> queues low-res previews: every prompt × model × seed, your own prompt included unless its <b>orig</b> line under the prompt box says it is left out (after Enrich it is, once this session has drafted it). Drafts pick a direction; they are not exact previews of the final.</li>
@@ -2392,7 +2394,10 @@ function budgetState(len, b) {
 
 function renderLengthLabels() {
   const b = tightestBudget();
-  const boxes = [$("#instruction"), ...document.querySelectorAll("#variants .vprompt")];
+  // the Enrich dialog's boxes too, while it is open: they are the same prompts
+  // on their way to the composer, and the dialog is where they get written
+  const boxes = [$("#instruction"),
+    ...document.querySelectorAll("#variants .vprompt, #enPrompt, #enVariants .enVprompt")];
   boxes.forEach(box => {
     if (!box) return;
     let lab = box.nextElementSibling;
@@ -2728,48 +2733,252 @@ function renderAspectHint() {
 
 // ---- enrichment ------------------------------------------------------------
 
-// One Enrich covers the whole selection: the dialects it spans become one
-// request each, sent together, and each one's prompts come back into its own
-// block. A slow or failed dialect does not hold up or discard the other.
-$("#enrichBtn").onclick = () => runEnrich();
+// Enrich is a dialog in two steps, because a prompt and its variants are two
+// decisions and the one-press version made them at once. Pressing Enrich on a
+// short instruction used to send it straight to the LLM for k variants; the
+// only way to steer them was to rewrite the instruction and pay for k more,
+// and the variants were where the author found out what the LLM had made of
+// their words. So the first step is ONE prompt, developed with the LLM a
+// direction at a time ("colder, blue hour", "lose the cat") and editable by
+// hand between rounds, and only once the author is happy with it does the
+// second step write variants from it. The developed prompt replaces the box
+// at the top: it is what the variants were written from, so it is the "orig"
+// they are drafted beside, and it names the session.
+//
+// The count and the variation mode live in the dialog because they belong to
+// the second step, and are remembered for the next opening. The From image
+// flow sets the mode to hold (describeImage).
+let enrichK = 3;
+let enrichMode = "explore";
+// bumped on every opening, so a reply that lands after the dialog was closed
+// or reopened is dropped instead of writing into the wrong round
+let enrichRun = 0;
 
-async function runEnrich() {
-  const instruction = $("#instruction").value.trim();
-  if (!instruction) return toast("Type an instruction first");
+$("#enrichBtn").onclick = () => openEnrich();
+
+function openEnrich() {
+  const words = $("#instruction").value.trim();
+  if (!words) return toast("Type an instruction first");
   if (!selectedModels.size) return toast("Select at least one model");
+  const v = $("#viewer");
+  const run = ++enrichRun;
+  // the viewer is shared by every dialog, so being open is not enough: it has
+  // to still be this pane in it
+  let pane = null;
+  const live = () => run === enrichRun && v.open && pane?.isConnected;
   const groups = selectionByStyle();
-  // one prompt, one seed: the user wants exactly their prompt, no LLM involved
-  if (+$("#kVariants").value === 1 && +$("#seedsPer").value === 1) {
-    clearVariants();
-    toast("Using your prompt as-is (1 variant × 1 seed)");
-    return;
-  }
-  // the blocks below hold the last round's prompts and are about to be
-  // replaced: they go now, so nothing stale is left sitting there while the
-  // LLM writes
-  clearVariants();
-  $("#enrichBtn").disabled = true; $("#enrichBtn").textContent = "Enriching…";
-  const done = await Promise.all(groups.map(g =>
-    api("/api/enrich", { method: "POST", body: {
-      instruction, k: +$("#kVariants").value, uses_negative_prompt: g.usesNeg,
-      style: g.style, model_keys: g.keys, mode: $("#enrichMode").value }})
-      .then(res => ({ ...g, variants: res.variants }))
-      .catch(e => ({ ...g, error: e.message }))));
-  const ok = done.filter(g => !g.error);
-  const failed = done.filter(g => g.error);
-  // Numbered here, where the prompts are written, rather than at Generate:
-  // the box and the card it produces must carry the same name, and pressing
-  // Generate twice on one set of prompts must not rename them.
-  ok.forEach(g => {
-    const labels = nextVariantLabels(g.style, g.variants.length, ok.length > 1);
-    g.variants.forEach((v, i) => v.label = labels[i]);
+  const field = "background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:10px;font:inherit";
+  v.innerHTML = `
+    <div id="enrichPane" style="width:680px;max-width:88vw;padding:18px">
+      <h3 style="margin:0 0 4px;font-size:14px">Enrich prompt</h3>
+      <p class="hint" style="margin:0 0 10px">Your words: <i>${esc(words)}</i></p>
+      <div class="enStepHead"><b>1 · The prompt</b></div>
+      <textarea id="enPrompt" rows="4" style="width:100%;${field}"
+        title="The prompt the variants will be written from. Edit it by hand whenever you like: the next direction keeps your edits">${esc(words)}</textarea>
+      <ol id="enHistory" hidden></ol>
+      <div class="row" style="margin-top:6px;flex-wrap:nowrap">
+        <input id="enDirection" autocomplete="off" style="flex:1;min-width:0;${field};padding:7px 10px"
+          placeholder="a direction — colder, blue hour · tighter on the face · lose the cat">
+        <button id="enDevelop" title="The LLM rewrites the prompt above to your direction and keeps the rest of it, your hand edits included. With no direction it makes your words into a full prompt">Develop</button>
+        <button id="enUndo" class="secondary" hidden title="Put the prompt back the way it was before the last direction">Undo</button>
+      </div>
+      <p class="hint" id="enDevelopHint" style="margin:6px 0 0">Develop turns your words into a full prompt. Then give it directions, one at a time, until it says what you want.</p>
+      <div class="enStepHead" style="margin-top:16px"><b>2 · Variants</b></div>
+      <button id="enOn" class="secondary" title="Go on to the variants: the LLM writes several prompts from the one above, one draft direction each">Happy with the prompt: write variants from it…</button>
+      <div id="enStep2" hidden>
+        <div class="row">
+          <label class="num" title="How many different prompts the LLM writes from the one above, per prompt dialect">prompt variants <input type="number" id="enK" value="${enrichK}" min="1" max="8"></label>
+          <label class="num" title="How far the variants may travel from the prompt. Explore: each variant is built on a different principle of composition (rule of thirds, leading lines, negative space, chiaroscuro…), drawn from a rotating list so consecutive rounds are framed differently — right for a short prompt, and it can undo a direction about the crop or the angle. Hold composition: every variant keeps the framing, camera angle, pose and layout the prompt describes and varies only how deep the detail goes — right for a prompt read off an image, or one whose framing you have settled">variation
+            <select id="enMode">
+              <option value="explore">explore</option>
+              <option value="hold">hold composition</option>
+            </select>
+          </label>
+          <button id="enWrite" title="The LLM writes the variants from the prompt above. Danbooru-trained models and plain-prose ones each get their own set, written in one go">Write variants</button>
+        </div>
+        <p class="hint" id="enPlan" style="margin:6px 0 0"></p>
+        <div id="enVariants"></div>
+        <p class="hint" id="enStale" hidden style="margin:8px 0 0;color:var(--warn)">The prompt has changed since these were written: Write variants again to follow it.</p>
+      </div>
+      <p class="hint" id="enErr" hidden style="margin:10px 0 0;color:var(--err)"></p>
+      <div class="row" style="margin-top:14px;justify-content:flex-end">
+        <button id="enCancel" class="secondary" title="Close and change nothing: the prompt box and any prompts below it stay as they were">Cancel</button>
+        <button id="enUsePrompt" class="secondary" title="Put this prompt in the prompt box, with no variants. Any prompts written earlier below it go, since they were written from the old one">Use the prompt only</button>
+        <button id="enUse" disabled title="Put the prompt in the prompt box and the variants below it, ready to generate">Use the prompt and variants</button>
+      </div>
+    </div>`;
+  v.onclick = null;
+  const q = sel => v.querySelector(sel);
+  pane = q("#enrichPane");
+  const promptBox = q("#enPrompt"), dirBox = q("#enDirection");
+  const err = msg => { q("#enErr").hidden = !msg; q("#enErr").textContent = msg || ""; };
+  q("#enMode").value = enrichMode;
+  q("#enPlan").textContent = groups.length > 1
+    ? `Writes ${groups.map(g => `${styleName(g.style)} prompts for ${g.models.map(m => m.label).join(", ")}`).join(" and ")}.`
+    : `Writes ${styleName(groups[0].style)} prompts for ${groups[0].models.map(m => m.label).join(", ")}.`;
+
+  // Each round, with the prompt it replaced, so Undo can go back one. The
+  // directions are also what the next round is told is already applied.
+  const history = [];
+  const renderHistory = () => {
+    const ol = q("#enHistory");
+    ol.hidden = !history.length;
+    ol.innerHTML = history.map(h =>
+      `<li>${h.direction ? esc(h.direction) : "<i>made into a full prompt</i>"}</li>`).join("");
+    q("#enUndo").hidden = !history.length;
+    q("#enDevelopHint").hidden = !!history.length;
+  };
+  // Variants written from an earlier prompt are flagged rather than thrown
+  // away: they may have been edited, and one keystroke in the prompt box is
+  // not a reason to lose that.
+  let writtenFrom = null;
+  const markStale = () => {
+    q("#enStale").hidden = writtenFrom === null || writtenFrom === promptBox.value.trim()
+      || !q("#enVariants .enVar");
+  };
+  promptBox.addEventListener("input", () => { markStale(); renderLengthLabels(); });
+  q("#enVariants").addEventListener("input", renderLengthLabels);
+
+  const develop = async () => {
+    const btn = q("#enDevelop");
+    if (btn.disabled) return;  // Enter in the direction box, mid-round
+    const direction = dirBox.value.trim();
+    const before = promptBox.value;
+    if (!before.trim()) return toast("The prompt is empty");
+    btn.disabled = true; btn.textContent = "Developing…"; err("");
+    try {
+      const got = await api("/api/develop", { method: "POST", body: {
+        words, prompt: before, direction,
+        earlier: history.map(h => h.direction).filter(Boolean),
+        model_keys: [...selectedModels] }});
+      if (!live()) return;
+      history.push({ direction, before });
+      promptBox.value = got.prompt;
+      dirBox.value = "";
+      renderHistory(); markStale(); renderLengthLabels();
+    } catch (e) { if (live()) err("Develop failed: " + e.message); }
+    btn.disabled = false; btn.textContent = "Develop";
+    if (live()) dirBox.focus();
+  };
+  q("#enDevelop").onclick = develop;
+  dirBox.addEventListener("keydown", e => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); develop(); }
   });
-  if (ok.length) { defaultOrigIncluded(); renderVariants(ok); savePrompts(ok, instruction); }
-  if (failed.length) notice(
-    `Enrich failed for ${failed.map(g => styleName(g.style)).join(" and ")} prompts` +
-      (ok.length ? " — the other dialect is ready" : ""),
-    failed[0].error, runEnrich);
-  $("#enrichBtn").disabled = false; $("#enrichBtn").textContent = "Enrich prompt";
+  q("#enUndo").onclick = () => {
+    const h = history.pop();
+    if (!h) return;
+    promptBox.value = h.before;
+    renderHistory(); markStale(); renderLengthLabels();
+  };
+
+  q("#enOn").onclick = () => {
+    q("#enOn").hidden = true;
+    q("#enStep2").hidden = false;
+    q("#enWrite").focus();
+  };
+
+  const renderWritten = done => {
+    const box = q("#enVariants");
+    box.innerHTML = "";
+    done.forEach(g => {
+      const d = document.createElement("div");
+      d.className = "vgroup " + g.style;
+      d.dataset.style = g.style;
+      d.innerHTML =
+        `<div class="vgroupHead"><b>${styleName(g.style)} prompts</b> → ` +
+        `${g.models.map(m => esc(m.label)).join(", ")}</div>` +
+        g.variants.map((x, i) => `<div class="variant enVar">` +
+          `<div class="vgroupHead" style="margin-bottom:3px"><span>${i + 1}</span>` +
+          `<button class="vdrop" title="Leave this one out">×</button></div>` +
+          `<textarea class="enVprompt">${esc(x.prompt)}</textarea>` +
+          (g.usesNeg ? `<textarea class="neg enVneg" rows="1" placeholder="negative prompt">${esc(x.negative_prompt || "")}</textarea>` : "") +
+          `</div>`).join("");
+      box.appendChild(d);
+      d.querySelectorAll(".vdrop").forEach(b => b.onclick = () => {
+        b.closest(".variant").remove();
+        if (!d.querySelector(".variant")) d.remove();
+        q("#enUse").disabled = !box.querySelector(".enVar");
+        markStale();
+      });
+    });
+    q("#enUse").disabled = !box.querySelector(".enVar");
+    renderLengthLabels();
+  };
+  // what the dialog will hand the composer: the boxes as they now stand, per
+  // dialect, with the group each was written for
+  const writtenGroups = () => [...q("#enVariants").querySelectorAll(".vgroup")].map(el => ({
+    ...groups.find(g => g.style === el.dataset.style),
+    variants: [...el.querySelectorAll(".enVar")].map(d => ({
+      prompt: d.querySelector(".enVprompt").value.trim(),
+      negative_prompt: d.querySelector(".enVneg")?.value.trim() || "",
+    })).filter(x => x.prompt),
+  })).filter(g => g.variants.length);
+
+  // One request per dialect, sent together; a slow or failed dialect does not
+  // hold up or discard the other.
+  q("#enWrite").onclick = async () => {
+    const prompt = promptBox.value.trim();
+    if (!prompt) return toast("The prompt is empty");
+    const k = parseInt(q("#enK").value, 10);
+    if (!(k >= 1 && k <= 8)) return toast("Prompt variants is 1 to 8");
+    enrichK = k; enrichMode = q("#enMode").value;
+    const btn = q("#enWrite");
+    btn.disabled = true; btn.textContent = "Writing…"; err("");
+    const done = await Promise.all(groups.map(g =>
+      api("/api/enrich", { method: "POST", body: {
+        instruction: prompt, k, uses_negative_prompt: g.usesNeg,
+        style: g.style, model_keys: g.keys, mode: enrichMode }})
+        .then(res => ({ ...g, variants: res.variants }))
+        .catch(e => ({ ...g, error: e.message }))));
+    btn.disabled = false; btn.textContent = "Write variants";
+    if (!live()) return;
+    const ok = done.filter(g => !g.error), failed = done.filter(g => g.error);
+    if (ok.length) { writtenFrom = prompt; renderWritten(ok); markStale(); }
+    if (failed.length) err(
+      `Writing ${failed.map(g => styleName(g.style)).join(" and ")} prompts failed` +
+      (ok.length ? " (the other dialect is ready)" : "") + ": " + failed[0].error +
+      " Press Write variants to try again.");
+  };
+
+  // The box at the top takes the prompt as if typed there, so the counts, the
+  // length labels and the hygiene line all follow it.
+  const takePrompt = prompt => {
+    const box = $("#instruction");
+    box.value = prompt;
+    box.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  q("#enUse").onclick = () => {
+    const prompt = promptBox.value.trim();
+    const ok = writtenGroups();
+    if (!prompt) return toast("The prompt is empty");
+    if (!ok.length) return toast("No variants left to use");
+    takePrompt(prompt);
+    // Numbered here, where they reach the composer, rather than when they were
+    // written: a set written and then cancelled, or written twice, must not
+    // spend numbers no card will ever wear. The box and the card it produces
+    // carry the same name, and pressing Generate twice does not rename them.
+    ok.forEach(g => {
+      const labels = nextVariantLabels(g.style, g.variants.length, ok.length > 1);
+      g.variants.forEach((x, i) => x.label = labels[i]);
+    });
+    defaultOrigIncluded(); renderVariants(ok); savePrompts(ok, prompt);
+    v.close();
+  };
+  q("#enUsePrompt").onclick = () => {
+    const prompt = promptBox.value.trim();
+    if (!prompt) return toast("The prompt is empty");
+    v.close();
+    // unchanged, it is the same prompt and the blocks below were written from
+    // it; changed, they were written from the old one and go with it
+    if (prompt === $("#instruction").value.trim()) return;
+    takePrompt(prompt);
+    clearVariants();
+    saveComposer(prompt);
+  };
+  q("#enCancel").onclick = () => v.close();
+  v.showModal();
+  renderLengthLabels();
+  dirBox.focus();
 }
 
 // Tag models want a quality opener in front of a hand-written prompt, and each
@@ -2819,35 +3028,9 @@ function clearVariants() {
   renderHygiene();
 }
 
-// The composer shows one box per enriched variant, so dialling the count down
-// has to take the extra boxes with it: left there they are still live prompts,
-// and Generate would queue more of them than the number beside the button says.
-// Dialling it back up writes no new prompts -- only the LLM does that -- so the
-// count is a ceiling on what is shown, not a target.
-//
-// One is the case the rest of the app already treats as "no LLM": at 1 variant
-// x 1 seed Enrich skips the model entirely and uses the prompt as written. So
-// one here means the same thing -- the original prompt alone, every generated
-// block gone -- rather than one leftover variant per dialect.
-function trimVariants() {
-  const k = parseInt($("#kVariants").value, 10);
-  if (!(k >= 1)) return;  // mid-edit empty box: nothing to act on yet
-  styleGroupEls().forEach(g => {
-    if (k === 1) return g.remove();
-    [...g.querySelectorAll(".variant")].slice(k).forEach(d => d.remove());
-  });
-  renderPromptPlan();
-  // debounced: this fires on every keystroke in the number box, and 3 typed
-  // over as 1 passes through counts nobody asked to keep
-  saveComposerSoon();
-}
-$("#kVariants").addEventListener("input", trimVariants);
-
-// Each written prompt carries its own x. The count beside Enrich cannot do
-// this job: it trims from the end (trimVariants), so dropping the one variant
-// that went wrong meant losing the good ones after it, and taking it to 1
-// means "no LLM at all" rather than "one fewer prompt". Your own prompt is the
-// box at the top, and the x on its orig line (renderOrigLine) leaves it out.
+// Each written prompt carries its own x: dropping the one variant that went
+// wrong keeps the good ones around it. Your own prompt is the box at the top,
+// and the x on its orig line (renderOrigLine) leaves it out.
 function variantBox(v, i, usesNeg) {
   return `<div class="variant" data-label="${esc(v.label)}">` +
     `<div class="vgroupHead" style="margin-bottom:3px"><span>${esc(v.label)}</span>` +
@@ -2960,7 +3143,7 @@ async function describeImage(file) {
     // composition: exploring from here re-frames the image the user just
     // handed in, which is the one part of it they were keeping. Left visible
     // in the picker rather than done silently, and switchable per round.
-    $("#enrichMode").value = "hold";
+    enrichMode = "hold";
     toast(styles.size > 1
       ? "Image described in prose: Enrich (holding composition) turns it into tag prompts too"
       : "Image described: review the prompt, then Enrich — set to hold its composition");
@@ -4223,20 +4406,30 @@ function showAnimate(g) {
         square clip rather than a squashed widescreen one.</p>
     </div>`;
   v.onclick = null;
+  // the size each model renders this still at, from the server: the model's
+  // own width x height is a landscape pixel budget, and naming it here told
+  // every portrait still its clip would come out wide
+  let sizes = null;
+  // the viewer is shared: a late answer must not fill a dialog since reopened
+  // for another still
+  const mine = v.querySelector("#animEst");
+  api(`/api/generations/${g.id}/clip-sizes`)
+    .then(s => { if (mine.isConnected) { sizes = s; est(); } }).catch(() => {});
   const est = () => {
     const m = VIDEO_MODELS.find(x => x.key === v.querySelector("#animModel").value);
     const n = v.querySelector("#animLen").value;
     const mins = m && m.est_minutes ? m.est_minutes[n] : null;
-    v.querySelector("#animEst").textContent = mins
-      ? `Estimated ${mins} minute${mins === 1 ? "" : "s"} on this machine. It stays queued; you can keep working.`
-      : "";
-    // the frame size is the model's pixel budget in this image's shape, so a
-    // large still is resized down to it: upscaling before animating buys
-    // nothing, and the note says so rather than letting it be discovered
-    const frame = m ? Math.max(m.width, m.height) : 0;
-    v.querySelector("#animSize").innerHTML = frame && longEdge(g) > frame
-      ? `<p class="warn">This still is ${g.width}×${g.height}px and frames come
-         out around ${m.width}×${m.height}: it is resized down to that before the
+    const clip = m && sizes ? sizes[m.key] : null;
+    v.querySelector("#animEst").textContent = [
+      clip ? `Frames ${clip.width}×${clip.height}, in this image's shape.` : "",
+      mins ? `Estimated ${mins} minute${mins === 1 ? "" : "s"} on this machine. It stays queued; you can keep working.` : "",
+    ].filter(Boolean).join(" ");
+    // a still past the model's working size is resized down to the frame:
+    // upscaling before animating buys nothing, and the note says so rather
+    // than letting it be discovered
+    v.querySelector("#animSize").innerHTML = clip && longEdge(g) > Math.max(m.width, m.height)
+      ? `<p class="warn">This still is ${g.width}×${g.height}px and the clip is
+         ${clip.width}×${clip.height}: it is resized down to that before the
          first frame, and the extra pixels are discarded. Animating the original
          instead gives the same clip.</p>`
       : "";

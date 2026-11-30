@@ -58,8 +58,8 @@ import yaml
 from . import DATA_DIR, ROOT
 from .private_models import (
     added_keys, append_entry, civitai_version, class_for_base, class_of, entry_block,
-    file_digest, fingerprint,
-    imported_models, load_profiles, load_tuned, replace_entry, slug, PROFILES_PATH, TUNED_PATH,
+    file_digest, fingerprint, imported_models, legacy_fingerprint, load_profiles, load_tuned,
+    replace_entry, slug, PROFILES_PATH, TUNED_PATH,
 )
 from .registry import (
     _stem, _TRAILING_TOKEN, CONFIG_PATH, DEFAULT_MODELS_DIRS, installed_files, load_registry,
@@ -599,6 +599,99 @@ def refresh_measured_models(*, root: Path = ROOT, config_path: Path = CONFIG_PAT
     return moved
 
 
+FINGERPRINT_VERSION = 2
+
+
+def refingerprint_models(*, config_path: Path = CONFIG_PATH, data_dir: Path = DATA_DIR,
+                         tuned_path: Path = TUNED_PATH) -> list[str]:
+    """Move an install onto the fingerprint that reads the large tensors; the files re-decided.
+
+    The fingerprint used to hash only the small tensors, which a merge that
+    bakes LoRAs into its base leaves as they were (private_models.fingerprint).
+    So an install may hold two things decided on the old one, and both are
+    put right once (DATA_DIR/MARKER, `fingerprints`):
+
+    - A record that took an import for a model already configured ("duplicate",
+      "alias") is checked against what is known of that model now -- its own
+      installed file, the fingerprints the shipped config and the measured row
+      of its version carry -- and dropped when none matches, so
+      wire_installed_models, which runs next, sets the import up as the model it
+      is. A record with nothing to check against is kept: the old match is all
+      there is.
+    - A fingerprint in models.private.yaml that is the old fingerprint of the
+      file its entry uses (its own, else the one a kept alias names) is
+      replaced by the new one, in place, nothing else in the file touched. One
+      of an import no longer installed cannot be read again and is left; it
+      matches nothing now.
+
+    Nothing installed (no Draw Things folder): nothing to do, and not marked
+    done, so it runs on the first start that has one.
+    """
+    marker = _read_marker(data_dir)
+    if marker.get("fingerprints") == FINGERPRINT_VERSION:
+        return []
+    registry = load_registry(config_path)
+    dirs = list(registry.draw_things.models_dirs or DEFAULT_MODELS_DIRS)
+    files = installed_files(dirs)
+    if not files:
+        return []
+    new_fp: dict[str, str | None] = {}
+
+    def fp(file: str) -> str | None:
+        if file not in new_fp:
+            new_fp[file] = fingerprint(Path(_folder_of(file, dirs)) / file)
+        return new_fp[file]
+
+    shipped = (yaml.safe_load(config_path.read_text()) or {}).get("models") or {}
+    tuned = load_tuned(tuned_path)
+    record = dict(marker.get("installed_models") or {})
+    dropped: list[str] = []
+    for file, rec in list(record.items()):
+        spec = registry.models.get(rec.get("key") or "")
+        if rec.get("how") not in ("duplicate", "alias") or spec is None or file not in files:
+            continue
+        own = match_filename(spec.dt_filename, files)
+        refs = {fp(own)} if own and own != file else set()
+        refs.update((shipped.get(spec.key) or {}).get("fingerprints") or ())
+        refs.update((tuned.get(spec.civitai_version_id) or {}).get("fingerprints") or ())
+        refs.discard(None)
+        if refs and fp(file) not in refs:
+            del record[file]
+            dropped.append(file)
+            log.info("%s was taken for %s on its old fingerprint and is not: set up again",
+                     file, spec.key)
+
+    private = private_path(config_path)
+    if private.is_file():
+        aliases = {v["key"]: f for f, v in record.items() if v.get("how") == "alias"}
+        entries = (yaml.safe_load(private.read_text()) or {}).get("models") or {}
+        before = text = private.read_text()
+        for key, entry in entries.items():
+            stored = entry.get("fingerprints") if isinstance(entry, dict) else None
+            if not stored:
+                continue
+            file = match_filename(str(entry.get("dt_filename") or ""), files) or aliases.get(key)
+            if not file or file not in files:
+                continue
+            old = legacy_fingerprint(Path(_folder_of(file, dirs)) / file)
+            if old in stored and fp(file) and fp(file) != old:
+                text = text.replace(old, fp(file))
+        if text != before:
+            private.write_text(text)
+            try:
+                load_registry(config_path)
+            except Exception:  # noqa: BLE001 - leave it as it was rather than unable to start
+                log.exception("updating the stored fingerprints did not load; left as they were")
+                private.write_text(before)
+                return []
+
+    marker["installed_models"] = record
+    marker["fingerprints"] = FINGERPRINT_VERSION
+    data_dir.mkdir(parents=True, exist_ok=True)
+    (data_dir / MARKER).write_text(json.dumps(marker, indent=2) + "\n")
+    return dropped
+
+
 def _folder_of(file: str, dirs: list[str]) -> str:
     """The models folder holding `file`, of the ones Draw Things uses."""
     for d in dirs:
@@ -628,7 +721,7 @@ def file_aliases(data_dir: Path = DATA_DIR) -> dict[str, str]:
 
 def run_on_startup() -> None:
     """migrate_dropped_models, refresh_measured_models, reclass_guessed_models,
-    then wire_installed_models: logged, and never fatal."""
+    refingerprint_models, then wire_installed_models: logged, and never fatal."""
     if os.environ.get("DRAFTPOOL_NO_MIGRATE"):
         return
     try:
@@ -655,6 +748,14 @@ def run_on_startup() -> None:
         if moved:
             log.info("moved %d model(s) to the class their name fits: %s",
                      len(moved), ", ".join(moved))
+    try:
+        redo = refingerprint_models()
+    except Exception:  # noqa: BLE001
+        log.exception("updating stored fingerprints failed; config left as it was")
+    else:
+        if redo:
+            log.info("%d import(s) taken for another model on the old fingerprint, set up "
+                     "again: %s", len(redo), ", ".join(redo))
     try:
         wired = wire_installed_models()
     except Exception:  # noqa: BLE001

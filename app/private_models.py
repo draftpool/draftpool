@@ -86,37 +86,68 @@ def file_digest(filename: str) -> str:
     return hashlib.sha256(re.sub(r"[^a-z0-9]", "", name).encode()).hexdigest()
 
 
+# What fingerprint() reads of each large tensor: its first bytes.
+SAMPLE_BYTES = 4096
+
+
 def fingerprint(path: Path) -> str | None:
     """The weights' identity in a Draw Things .ckpt, whatever the file is called.
 
-    A hash of the small tensors (norms and biases, a few hundred of them) by
-    name. Draw Things converts a download the same way every time: two imports
-    of one Civitai file months apart came out byte-identical, on an Anima and
-    an SDXL checkpoint, while every other checkpoint on the machine hashed
-    differently. Reading only the small ones takes a tenth of a second where
-    hashing the whole file takes twenty, and survives Draw Things changing
-    its file layout as long as the weights stay the same. A quantised import
-    has other weights, and so another fingerprint. None when the file is not
-    a Draw Things model.
+    A hash, by name, of the small tensors (norms and biases, a few hundred of
+    them) whole and of the first SAMPLE_BYTES of every large one. Draw Things
+    converts a download the same way every time: two imports of one Civitai
+    file months apart came out byte-identical, on an Anima and an SDXL
+    checkpoint, while every other checkpoint on the machine hashed
+    differently. It reads under 7 MB of a 5 GB SDXL file, a few hundredths of
+    a second where hashing the whole file takes twenty, and survives Draw Things
+    changing its file layout as long as the weights stay the same. A quantised
+    import has other weights, and so another fingerprint. None when the file
+    is not a Draw Things model.
+
+    The large tensors are sampled because the small ones alone do not tell a
+    merge from its base. Until 2026-11-29 they were all it read, and an
+    Illustrious merge -- a measured checkpoint with LoRAs baked in -- had every
+    one of its base's 958 small tensors byte for byte while 858 of its 862
+    large ones differed: it was taken for a second import of the base and
+    never shown. Baking a LoRA in changes every element of the matrix it
+    touches, so the first bytes of each are enough. `legacy_fingerprint` is the old hash, kept only
+    to recognise what an install stored before (migrate.refingerprint_models).
     """
+    return _tensor_hash(path, SAMPLE_BYTES)
+
+
+def legacy_fingerprint(path: Path) -> str | None:
+    """The fingerprint as it was before 2026-11-29: the small tensors only."""
+    return _tensor_hash(path, 0)
+
+
+def _tensor_hash(path: Path, sample: int) -> str | None:
     import sqlite3
 
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
+            # length() of a blob is read from its header; the data is not loaded
             rows = con.execute("SELECT name, data FROM tensors WHERE length(data) <= 65536 "
                                "ORDER BY name").fetchall()
+            if not rows:
+                return None
+            h = hashlib.sha256()
+            for name, data in rows:
+                h.update(name.encode())
+                h.update(data)
+            if sample:
+                large = con.execute("SELECT rowid, name FROM tensors WHERE length(data) > 65536 "
+                                    "ORDER BY name").fetchall()
+                for rowid, name in large:
+                    with con.blobopen("tensors", "data", rowid, readonly=True) as blob:
+                        h.update(name.encode())
+                        h.update(blob.read(sample))
+            return h.hexdigest()
         finally:
             con.close()
     except sqlite3.Error:
         return None
-    if not rows:
-        return None
-    h = hashlib.sha256()
-    for name, data in rows:
-        h.update(name.encode())
-        h.update(data)
-    return h.hexdigest()
 
 
 def imported_models(models_dirs: list[str]) -> list[dict]:
@@ -226,12 +257,24 @@ def load_profiles(path: Path = PROFILES_PATH) -> dict:
 
 def _by_name(candidates: list[str], name: str, profiles: dict) -> str | None:
     """Of profiles that fit equally, the one `name` hints at; else the one
-    without hints; else None (two hinted, or two plain)."""
+    without hints; else None (two hinted, or two plain).
+
+    `name_hints` match anywhere in the name; `name_words` only as a word of
+    their own, for a hint too short to be safe inside one ("il" is in
+    "pencil")."""
     name = name.lower()
-    hinted = [k for k in candidates if any(h in name for h in profiles[k].get("name_hints") or ())]
+    words = set(re.split(r"[^a-z0-9]+", name))
+
+    def hints(k: str) -> bool:
+        p = profiles[k]
+        return (any(h in name for h in p.get("name_hints") or ())
+                or any(w in words for w in p.get("name_words") or ()))
+
+    hinted = [k for k in candidates if hints(k)]
     if hinted:
         return hinted[0] if len(hinted) == 1 else None
-    plain = [k for k in candidates if not profiles[k].get("name_hints")]
+    plain = [k for k in candidates
+             if not profiles[k].get("name_hints") and not profiles[k].get("name_words")]
     return plain[0] if len(plain) == 1 else None
 
 

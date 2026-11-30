@@ -166,6 +166,11 @@ class ModelSpec(BaseModel):
     # return a flat colour field and report success. Off for models that
     # reach 2048 unaided, which gain nothing from it.
     tiled_diffusion: bool = False
+    # Tile the VAE decode at 2048 or above, which the client does by default
+    # to bound decode memory. Off for a model whose VAE leaves a lattice over
+    # the whole frame when tiled (minimax-h3-image); Draw Things' own
+    # configuration for such a model has it off too.
+    tiled_decoding: bool = True
     # measured seconds for one 2048px upscale pass. Indicative only (M4 Pro);
     # it lets the Upscale picker show what each choice costs.
     upscale_seconds: Optional[int] = None
@@ -480,6 +485,22 @@ class EnrichRequest(BaseModel):
 
 class EnrichResponse(BaseModel):
     variants: list[PromptVariant]
+
+
+class DevelopRequest(BaseModel):
+    """One round of the Enrich dialog's first step: the one prompt, rewritten.
+
+    `words` is what the author typed before the dialog opened and stays fixed
+    for its whole life; `prompt` is the box as it stands, which the author may
+    have edited by hand since the last round; `earlier` is the directions
+    already applied, oldest first, so a new one does not quietly undo them.
+    """
+
+    words: str
+    prompt: str = ""
+    direction: str = ""
+    earlier: list[str] = []
+    model_keys: list[str] = []
 
 
 class DescribeRequest(BaseModel):

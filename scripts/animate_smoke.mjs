@@ -57,6 +57,12 @@ try {
         : { id: "clip00000000", kind: "video", status: "queued", num_frames: 56, fps: 24 };
       return req.respond({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
     }
+    // the stand-in stills are not in the store; sizes as the server would
+    // answer for a 896x1152 still (a different one per model, so a switch shows)
+    if (/\/api\/generations\/portrait1234\/clip-sizes$/.test(u)) {
+      return req.respond({ status: 200, contentType: "application/json", body: JSON.stringify({
+        "minimax-h3": { width: 448, height: 576 }, fusionx: { width: 512, height: 640 } }) });
+    }
     req.continue();
   });
   await page.goto(BASE, { waitUntil: "networkidle0" });
@@ -102,6 +108,22 @@ try {
   // the clip's fps is the model's, decided by the server: the page sends none
   check("Animate sends H3's length and no fps", go?.body.num_frames === 124
         && !("fps" in (go?.body || {})) && go?.body.model_key === "minimax-h3", JSON.stringify(go?.body));
+
+  // A portrait still: the dialog names the size the server will render, in
+  // the still's shape. It used to name the model's own 832x512, so every
+  // portrait still was told its clip would come out wide.
+  await page.evaluate(() => {
+    showAnimate({ id: "portrait1234", width: 896, height: 1152, prompt: "a girl" });
+  });
+  await sleep(300);
+  const sizeNote = await page.$eval("#animSize", e => e.textContent);
+  const estNote = await page.$eval("#animEst", e => e.textContent);
+  check("a portrait still is told its clip is portrait",
+        /448×576/.test(estNote) && /448×576/.test(sizeNote) && !/832×512/.test(sizeNote + estNote),
+        JSON.stringify([estNote, sizeNote]));
+  await page.select("#animModel", "fusionx");
+  check("and switching model names that model's size",
+        /512×640/.test(await page.$eval("#animEst", e => e.textContent)));
 } finally {
   await browser.close();
 }

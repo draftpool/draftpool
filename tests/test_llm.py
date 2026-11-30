@@ -83,7 +83,7 @@ def test_parse_variants_empty_raises():
 
 
 def _stub_chat(monkeypatch, seen):
-    async def fake(self, system, user, images=None):
+    async def fake(self, system, user, images=None, **kw):
         seen.update(system=system, user=user, images=images)
         return {"variants": [{"prompt": "  grass bends left  ", "negative_prompt": ""}]}
     monkeypatch.setattr(OllamaClient, "_chat_json", fake)
@@ -136,7 +136,7 @@ def test_edit_instruction_is_never_written_in_a_checkpoints_dialect(monkeypatch)
     """
     seen: dict = {}
 
-    async def fake(self, system, user, images=None):
+    async def fake(self, system, user, images=None, **kw):
         seen.update(system=system, user=user, images=images)
         return {"variants": [{
             "prompt": "  Change her dress to deep burgundy velvet.  ",
@@ -441,7 +441,7 @@ def test_a_small_image_is_not_enlarged_to_the_cap():
 
 
 def _stub_caption(monkeypatch, answer, seen):
-    async def fake(self, system, user, images=None, schema=None):
+    async def fake(self, system, user, images=None, schema=None, **kw):
         seen.update(system=system, user=user, images=images, schema=schema)
         return answer
     monkeypatch.setattr(OllamaClient, "_chat_json", fake)
@@ -496,3 +496,138 @@ def test_a_caption_the_model_botched_does_not_take_the_dialog_down(monkeypatch):
     _stub_caption(monkeypatch, {"title": "", "tags": "not a list"}, seen)
     got = asyncio.run(OllamaClient("http://x", "m").caption("B64"))
     assert (got.title, got.description, got.tags) == ("", "", [])
+
+
+def test_the_schema_does_not_allow_an_empty_answer():
+    """An empty variants list satisfied the schema, and gemma-4 with its
+    default thinking on returned exactly that."""
+    from app.llm import VARIANTS_SCHEMA
+
+    assert VARIANTS_SCHEMA["properties"]["variants"]["minItems"] == 1
+
+
+def test_a_missing_model_is_swapped_for_an_installed_one_and_retried(monkeypatch):
+    """A server restarted under an open page starts on the shipped default,
+    which may never have been pulled; nothing lists the LLMs until a reload."""
+    import httpx
+
+    sent: list[str] = []
+
+    class Resp:
+        def __init__(self, model):
+            self.model = model
+            self.status_code = 404 if model == "gemma3:12b" else 200
+            self.text = '{"error":"model not found"}'
+
+        def raise_for_status(self):
+            if self.status_code != 200:
+                raise httpx.HTTPStatusError("404", request=None, response=self)
+
+        def json(self):
+            return {"message": {"content": '{"variants": [{"prompt": "p", "negative_prompt": ""}]}'}}
+
+    class FakeAsyncClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None):
+            sent.append(json["model"])
+            return Resp(json["model"])
+
+    async def installed(self):
+        return [{"name": "text-only", "vision": False}, {"name": "seer", "vision": True}]
+
+    monkeypatch.setattr("app.llm.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(OllamaClient, "list_models", installed)
+    client = OllamaClient("http://x", "gemma3:12b")
+    data = asyncio.run(client._chat_json("sys", "user"))
+    assert data["variants"][0]["prompt"] == "p"
+    assert sent == ["gemma3:12b", "seer"]   # the one that reads images
+    assert client.model == "seer"
+
+
+def _capture_chat(monkeypatch, caps):
+    """Record every /api/chat payload; /api/show answers with `caps`."""
+    payloads: list[dict] = []
+
+    class Resp:
+        status_code = 200
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"message": {"content": '{"variants": [{"prompt": "p", "negative_prompt": ""}]}'}}
+
+    class FakeAsyncClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None):
+            payloads.append(json)
+            return Resp()
+
+    async def capabilities(self, name):
+        return caps
+
+    monkeypatch.setattr("app.llm.httpx.AsyncClient", FakeAsyncClient)
+    monkeypatch.setattr(OllamaClient, "_capabilities", capabilities)
+    return payloads
+
+
+THINKER = {"completion", "vision", "thinking"}
+
+
+@pytest.mark.parametrize("style, sent", [("prose", False), ("tags", "absent")])
+def test_develop_thinks_only_for_the_danbooru_dialect(monkeypatch, style, sent):
+    """Off, gemma-4 kept every prose round in a twentieth of the time, and
+    wrote "1fox" and bare tag lists in the Danbooru one."""
+    payloads = _capture_chat(monkeypatch, THINKER)
+    asyncio.run(OllamaClient("http://x", "m").develop("a fox", style=style))
+    assert payloads[0].get("think", "absent") == sent
+
+
+@pytest.mark.parametrize("style, sent", [("prose", False), ("tags", "absent")])
+def test_enrich_thinks_only_for_the_danbooru_dialect(monkeypatch, style, sent):
+    payloads = _capture_chat(monkeypatch, THINKER)
+    asyncio.run(OllamaClient("http://x", "m").enrich("a fox", 1, False, style=style))
+    assert payloads[0].get("think", "absent") == sent
+
+
+@pytest.mark.parametrize("caps", [{"completion", "vision"}, None])
+def test_a_model_that_cannot_think_is_never_told_not_to(monkeypatch, caps):
+    """gemma3, the shipped default, has no thinking; an Ollama too old to
+    report capabilities (None) gets the request it always did, too."""
+    payloads = _capture_chat(monkeypatch, caps)
+    asyncio.run(OllamaClient("http://x", "m").develop("a fox", style="prose"))
+    assert "think" not in payloads[0]
+
+
+@pytest.mark.parametrize("override", [True, False])
+def test_the_measuring_override_wins_over_the_call(monkeypatch, override):
+    """The probes' --no-think measures a call the app runs thinking, and
+    the other way round."""
+    payloads = _capture_chat(monkeypatch, THINKER)
+    client = OllamaClient("http://x", "m", think=override)
+    asyncio.run(client.develop("a fox", style="tags"))
+    asyncio.run(client.develop("a fox", style="prose"))
+    assert [p["think"] for p in payloads] == [override, override]
+
+
+def test_a_call_that_does_not_ask_sends_no_think(monkeypatch):
+    """Everything but Develop and Enrich is unmeasured without thinking."""
+    payloads = _capture_chat(monkeypatch, THINKER)
+    asyncio.run(OllamaClient("http://x", "m")._chat_json("sys", "user"))
+    assert "think" not in payloads[0]

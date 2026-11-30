@@ -51,6 +51,13 @@ VARIANTS_SCHEMA = {
     "properties": {
         "variants": {
             "type": "array",
+            # At least one, or an empty list is a valid answer and a thinking
+            # model takes it: gemma-4 (abliterated, 12b), which Ollama runs
+            # with thinking on by default, reasoned for ~1300 characters and
+            # returned {"variants": []} -- "no usable prompt variants" on the
+            # page. Required, it wrote three good ones in 3 of 3 tries, still
+            # thinking (~40 s an Enrich).
+            "minItems": 1,
             "items": {
                 "type": "object",
                 "properties": {
@@ -637,6 +644,71 @@ Make the {k} variants differ slightly in how they realise the change.
 Respond only with JSON."""
 
 
+# The Enrich dialog's first step: one prompt, developed with the author a round
+# at a time before any variants are written from it. Refine's rules, because it
+# is the same job -- a prompt plus a change -- with two differences that the
+# wording below exists for. The prompt is the author's and may have been edited
+# by hand between rounds, so "keep the rest" means keeping their words rather
+# than re-imagining the picture every time a direction arrives; and the rounds
+# accumulate, so the directions already applied travel with the new one and
+# stay applied unless it overrides them. It writes no opener: the result goes
+# into the prompt box, and each model's own is put in front of that at
+# generate time (the page's originalVariant).
+DEVELOP_SYSTEM = """You are an expert prompt writer for text-to-image diffusion models,
+working with an author on ONE prompt, a round at a time. Each round you are
+given what the author first asked for, the prompt as it stands, the directions
+already applied, and the author's new direction, and you write the prompt again.
+- With no prompt yet, write one from the author's words. Everything they state
+  or clearly imply -- subject, style, medium, genre, era, mood, intent -- is
+  fixed; invent concrete, specific details only where they left room.
+- With a prompt, it is the author's and they may have edited it by hand.
+  Change only what the new direction asks for and whatever depends on it, and
+  keep the rest of the prompt as it is, word for word where you can. A detail
+  that is in neither the author's words nor any direction was typed in by the
+  author: it stays unless the new direction contradicts it. Do not re-imagine
+  the picture each round.
+- The new direction WINS every conflict: remove or rewrite every part of the
+  prompt it contradicts, then work it in. The earlier directions stay applied
+  unless the new one overrides them.
+- With no new direction, keep the picture exactly and make the prompt more
+  concrete wherever it is vague.
+- The result must be internally consistent: never describe two things that
+  cannot both be true (a close-up of a face that is also a full-body view from
+  behind).
+- If the picture is suggestive or sensual, depicted people must be adults.
+- Never sign the picture over to an artist the author did not name: no "art
+  by <name>", no "in the style of <name>".
+- Name things rather than rate them: no "beautiful", "stunning", "highly
+  detailed", "8k" or "masterpiece", and do not open with quality tags.
+{style_instruction}
+{budget_instruction}
+Set negative_prompt to an empty string.
+Respond only with JSON containing exactly one variant."""
+
+DEVELOP_PROSE = (
+    "Write the prompt as ONE flowing paragraph of concrete visual language: "
+    "who or what the picture is of and what they are doing first, then their "
+    "appearance, then the setting, then light and style. No lists, no "
+    "headings, no meta commentary."
+)
+DEVELOP_TAGS = (
+    "The prompt is for anime models trained on Danbooru tags. Write it as "
+    "PROSE -- ordinary sentences -- but say each thing in the exact wording "
+    'Danbooru uses: "twin braids" not "two plaits", "from above" not "a high '
+    'angle", "looking at viewer" not "meeting your gaze"; plain English where '
+    "Danbooru has no word for it. Count the people in Danbooru's spelling "
+    "(1girl, 1boy, 2girls, multiple boys -- never \"1man\" or \"1woman\", "
+    "and never \"1cat\": the counted words are for people), open each "
+    "person's description with their own count word, and never let a pronoun "
+    "carry an attribute or an action while more than one person is in the "
+    "picture. Name the framing exactly once (portrait, upper body, cowboy "
+    "shot, full body, wide shot). Never write Stable Diffusion garnish -- "
+    '"concept art", "digital painting", "cinematic", "epic", "artstation", '
+    '"volumetric lighting", "photorealistic": the model knows none of it and '
+    "it softens the picture into haze."
+)
+
+
 MOTION_SYSTEM = """You are an expert prompt writer for image-to-video diffusion
 models (Wan-family I2V). The attached or described image is the FIRST FRAME of
 the clip; the model animates that exact frame.
@@ -824,11 +896,16 @@ class OllamaClient:
         model: str,
         temperature: float = 0.9,
         request_timeout: float = 300,
+        think: bool | None = None,
     ) -> None:
         self._host = host.rstrip("/")
         self._model = model
         self._temperature = temperature
         self._timeout = request_timeout
+        # Overrides every call's own choice when set: the probes' --think and
+        # --no-think, to measure a call the other way from how the app runs
+        # it. None leaves each call to decide; see _chat_json.
+        self._think = think
         # Capabilities per model tag, as reported by /api/show. Fixed for a
         # given tag, so cache: /api/llms is hit on every page load.
         self._caps: dict[str, set[str]] = {}
@@ -845,6 +922,20 @@ class OllamaClient:
 
     def set_model(self, name: str) -> None:
         self._model = name
+
+    def settle(self, available: list[dict]) -> bool:
+        """Switch to an installed model when the one in use is not installed.
+
+        Prefers one that reads images, because several flows need one. Not
+        saved: only a pick made in the dropdown is. True if it switched.
+        """
+        names = [m["name"] for m in available]
+        if not names or self._model in names:
+            return False
+        chosen = next((m["name"] for m in available if m["vision"]), names[0])
+        log.warning("LLM %s is not installed in Ollama; using %s", self._model, chosen)
+        self._model = chosen
+        return True
 
     async def _capabilities(self, name: str) -> set[str] | None:
         """What Ollama says a model can do; None if it won't say."""
@@ -904,18 +995,37 @@ class OllamaClient:
         except httpx.HTTPError:
             return False
 
+    async def _set_think(self, payload: dict, think: bool) -> None:
+        """Put the request's "think" field on, or leave it off. See _chat_json."""
+        payload.pop("think", None)
+        if self._think is not None:
+            payload["think"] = self._think
+        elif not think:
+            caps = await self._capabilities(payload["model"])
+            if caps is not None and "thinking" in caps:
+                payload["think"] = False
+
     async def _chat_json(
         self,
         system: str,
         user: str,
         images: list[str] | None = None,
         schema: dict | None = None,
+        think: bool = True,
     ) -> dict:
         """One structured answer from Ollama, retried once.
 
         `schema` is the JSON shape demanded of the model; the variants shape
         every prompt-writing call wants is the default, and the publish
         dialog's caption call passes its own.
+
+        `think=False` asks a thinking model not to. Ollama has a thinking
+        model think unless told otherwise, and on gemma-4 (12b) that was a
+        minute of it before every Develop round and every Enrich; with it off,
+        the prose rounds were as good in a twentieth of the time, the Danbooru
+        ones were not (the counts on the two callers that pass it). It is sent
+        only to a model that reports it can think, so a model that cannot gets
+        exactly the request it always did.
         """
         user_msg: dict = {"role": "user", "content": user}
         if images:
@@ -930,6 +1040,7 @@ class OllamaClient:
             "stream": False,
             "options": {"temperature": self._temperature},
         }
+        await self._set_think(payload, think)
         last_error: Exception | None = None
         async with self._lock:
             for attempt in range(2):
@@ -945,6 +1056,24 @@ class OllamaClient:
                         "ollama attempt %s failed (%s): %s",
                         attempt + 1, type(exc).__name__, _reason(exc, self._timeout),
                     )
+                    # The model in use is not installed. It is settled when the
+                    # page lists the LLMs, but a server restarted under an open
+                    # page starts on models.yaml's default and nothing lists
+                    # them until a reload: every LLM press then failed with
+                    # "model 'gemma3:12b' not found" while the dropdown showed
+                    # an installed one. Settle here too, and retry once.
+                    if (
+                        attempt == 0
+                        and isinstance(exc, httpx.HTTPStatusError)
+                        and exc.response.status_code == 404
+                    ):
+                        try:
+                            if self.settle(await self.list_models()):
+                                payload["model"] = self._model
+                                await self._set_think(payload, think)
+                                continue
+                        except LlmError:
+                            pass
                     # A timeout has already cost the caller the full window;
                     # retrying spends it a second time before anyone is told
                     # anything, so a two-attempt call sat silent for 10 minutes
@@ -1242,8 +1371,71 @@ class OllamaClient:
             variation_instruction=variation.format(k=k),
             variation_lead=HOLD_LEAD if hold else VARY_LEAD,
         )
-        data = await self._chat_json(self._with_guidance(system, guidance), instruction)
+        # Thinking off for prose, on for the Danbooru dialect, as in develop.
+        # Prose on gemma-4 (12b), 3 variants of 5 scenes: without it 3 of 30
+        # failed (a named "chiaroscuro", a dropped subject) at ~10 s a call;
+        # with it 5 of 15 dropped the scene's subject -- the headphones three
+        # times -- at ~75 s. Tags scored the same both ways, but that probe
+        # cannot see the "1fox" and the tag lists develop's walk caught.
+        data = await self._chat_json(
+            self._with_guidance(system, guidance), instruction, think=tags
+        )
         return self._parse_variants(data, k, style, instruction, opener)
+
+    async def develop(
+        self,
+        words: str,
+        prompt: str = "",
+        direction: str = "",
+        earlier: list[str] | None = None,
+        style: str = "prose",
+        guidance: str = "",
+        budget=None,
+    ) -> PromptVariant:
+        """One round of the Enrich dialog: the prompt, rewritten to a direction.
+
+        A box still holding the author's words verbatim is no prompt yet -- the
+        dialog opens with them in it -- so the first round writes one from the
+        words rather than being told to keep them word for word. Nothing here
+        remembers the rounds: the page sends the prompt as it stands, hand
+        edits included, which is the only copy that is the author's.
+        """
+        system = DEVELOP_SYSTEM.format(
+            style_instruction=DEVELOP_TAGS if style == "tags" else DEVELOP_PROSE,
+            budget_instruction=self._budget_instruction(budget),
+        )
+        current = prompt.strip()
+        if current == words.strip():
+            current = ""
+        earlier = [d.strip() for d in (earlier or []) if d.strip()]
+        parts = [f"What the author first asked for:\n{words.strip()}"]
+        parts.append(
+            "The prompt as it stands:\n"
+            + (current or "(none yet -- write it from the author's words)")
+        )
+        if earlier:
+            parts.append(
+                "Directions already applied, oldest first:\n"
+                + "\n".join(f"- {d}" for d in earlier)
+            )
+        parts.append(
+            "The new direction:\n"
+            + (direction.strip() or "(none -- keep the picture, make it concrete)")
+        )
+        # Thinking off for prose, on for the Danbooru dialect. On gemma-4 (12b)
+        # prose kept every direction, hand edit and control in 20 rounds of 20
+        # without it, at ~3 s a round instead of ~65 s. Tags without it wrote
+        # "1fox" in 16 of 20 rounds (0 with), slid back into a bare tag list,
+        # and once kept a full moon beside the new "bright sunshine".
+        data = await self._chat_json(
+            self._with_guidance(system, guidance), "\n\n".join(parts),
+            think=style == "tags",
+        )
+        # everything on screen counts as asked-for: an artist or a tag the
+        # author typed into any of it is theirs, as Refine treats the liked
+        # prompt
+        asked = " ".join([words, current, direction, *earlier])
+        return self._parse_variants(data, 1, style, asked)[0]
 
     async def describe(
         self,

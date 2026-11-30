@@ -482,6 +482,8 @@ then hides rather than failing on.
      ${B}Juggernaut XL Ragnarok${N}    ~5GB
      ${B}Qwen Image 2.1 Turbo${N}     ~15GB  (its own 8GB text encoder included)
      ${B}Qwen Image 2512${N}          ~21GB  (minutes per image)
+     ${B}MiniMax H3 Image (4-bit S)${N} ~26GB  (+26GB text encoder, shared with MiniMax H3; slow)
+     ${B}MOSS Image SFT (8-bit S)${N}  ~14GB  (its own 9GB text encoder included; slow)
    Any subset works: every model upscales its own images, so none of
    these is required by another.
 

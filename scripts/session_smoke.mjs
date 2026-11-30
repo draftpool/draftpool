@@ -193,7 +193,16 @@ const enrichWithStub = () => page.evaluate(async () => {
   window.api = (p, init) => p === "/api/enrich"
     ? Promise.resolve({ variants: [{ prompt: "STUB ONE", negative_prompt: "" }] })
     : real(p, init);
-  try { await runEnrich(); } finally { window.api = real; }
+  // through the dialog, past the prompt step unchanged, as a press of Write
+  // variants and then Use
+  try {
+    document.querySelector("#enrichBtn").click();
+    document.querySelector("#enOn").click();
+    document.querySelector("#enWrite").click();
+    for (let i = 0; i < 50 && document.querySelector("#enUse").disabled; i++)
+      await new Promise(r => setTimeout(r, 20));
+    document.querySelector("#enUse").click();
+  } finally { window.api = real; }
 });
 await enrichWithStub();
 check("Enrich keeps a never-drafted original in the round",

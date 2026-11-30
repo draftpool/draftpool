@@ -15,6 +15,8 @@
 #   name_hints           where two profiles share an architecture, words in the
 #                        import's name that mean this one; the profile without
 #                        hints takes the rest (app/private_models.class_of)
+#   name_words           the same, matched only as a whole word of the name,
+#                        for a hint too short to be safe inside one
 #   settings             a `models:` entry from config/models.yaml, minus
 #                        label, dt_filename and civitai_version_id
 
@@ -25,6 +27,8 @@ profiles:
     draw_things_version: "sdxl_base_v0.9"
     # NoobAI is an Illustrious finetune; the sdxl profile takes unnamed SDXL
     name_hints: ["illustrious", "noob"]
+    # Civitai's short form, as in "SomeMerge-IL-v1"
+    name_words: ["il"]
     settings:
       # Six Illustrious finetunes were measured here. Five are tag-style; all
       # five use clip skip 2, a 768 draft at 14 steps (one at 10) and the same

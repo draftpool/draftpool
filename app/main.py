@@ -46,6 +46,7 @@ from .schemas import (
     CreateSessionRequest,
     RenameSessionRequest,
     DescribeRequest,
+    DevelopRequest,
     DetailRequest,
     DraftRequest,
     EditPromptRequest,
@@ -725,6 +726,7 @@ async def run_job(gen_id: str) -> None:
             # only consulted at >=2048, so the face and region passes below
             # (which work at 1024) are unaffected
             tiled_diffusion=spec.tiled_diffusion,
+            tiled_decoding=spec.tiled_decoding,
         )
 
         # Only the whole-image passes get it. A detail or region pass is a
@@ -834,6 +836,7 @@ async def run_job(gen_id: str) -> None:
                             sampler=gen.sampler,
                             cfg=gen.cfg,
                             seed=gen.seed,
+                            tiled_decoding=spec.tiled_decoding,
                         )
                     png = await dt.img2img(
                         init_png, strength, timeout=timeout, **common
@@ -1000,12 +1003,7 @@ def _settle_llm(available: list[dict]) -> None:
     page would show, preferring a model that reads images because several
     flows need one. Not saved: only a pick made in the dropdown is.
     """
-    names = [m["name"] for m in available]
-    if not names or llm.model in names:
-        return
-    chosen = next((m["name"] for m in available if m["vision"]), names[0])
-    log.warning("LLM %s is not installed in Ollama; using %s", llm.model, chosen)
-    llm.set_model(chosen)
+    llm.settle(available)
 
 
 @app.get("/api/llms")
@@ -1086,6 +1084,7 @@ async def animate(gen_id: str, req: AnimateRequest) -> Generation:
     width, height = video.clip_size(
         parent.width, parent.height, spec.width, spec.height
     )
+    # (/clip-sizes below answers the same question for the dialog)
     gen = store.create_generation(
         session_id=parent.session_id,
         kind="video",
@@ -1114,6 +1113,24 @@ async def animate(gen_id: str, req: AnimateRequest) -> Generation:
     )
     job_queue.put_nowait(gen.id)
     return gen
+
+
+@app.get("/api/generations/{gen_id}/clip-sizes")
+async def clip_sizes(gen_id: str) -> dict[str, dict[str, int]]:
+    """The frame size each video model would render this still at.
+
+    The Animate dialog names it. It used to name the model's configured size
+    instead, which is a pixel budget in landscape (832x512): every portrait
+    still was told its clip would come out wide, when /animate renders it in
+    the still's own shape. Asked of the server so the page never carries a
+    second copy of clip_size's search.
+    """
+    parent = _get_gen_or_404(gen_id)
+    out = {}
+    for spec in registry.video_models.values():
+        w, h = video.clip_size(parent.width, parent.height, spec.width, spec.height)
+        out[spec.key] = {"width": w, "height": h}
+    return out
 
 
 @app.post("/api/generations/{gen_id}/animate-prompt")
@@ -1515,6 +1532,7 @@ def _start_tune_renders(t: tune.Tuner) -> None:
             steps=cell["steps"], cfg=cell["cfg"], seed=cell["seed"], sampler=cell["sampler"],
             clip_skip=cell.get("clip_skip") or spec.clip_skip, loras=stage_loras(spec.final),
             tiled_diffusion=spec.tiled_diffusion,
+            tiled_decoding=spec.tiled_decoding,
         )
 
     async def run() -> None:
@@ -1824,6 +1842,26 @@ async def describe(req: DescribeRequest):
         b64, req.style, req.uses_negative_prompt, req.hint,
         _guidance_for(req.model_keys), _opener_for(req.model_keys),
         _budget_for(req.model_keys),
+    )
+
+
+@app.post("/api/develop")
+async def develop(req: DevelopRequest) -> PromptVariant:
+    """The Enrich dialog's first step: one prompt, rewritten to a direction.
+
+    What comes back goes into the prompt box, which is sent to every selected
+    model with each one's own quality opener put on at generate time -- so it
+    is written without one, and in Danbooru's wording only when every selected
+    model reads it. A mixed selection gets prose, as describe does: it is the
+    readable one, and the variants step turns it into each dialect.
+    """
+    styles = {
+        registry.models[k].prompt_style for k in req.model_keys if k in registry.models
+    }
+    style = styles.pop() if len(styles) == 1 else "prose"
+    return await llm.develop(
+        req.words, req.prompt, req.direction, req.earlier, style,
+        _guidance_for(req.model_keys), _budget_for(req.model_keys),
     )
 
 

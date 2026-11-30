@@ -149,3 +149,18 @@ async def test_an_h3_clip_renders_with_the_recipe_it_was_queued_with(client, mon
     assert [l["file"] for l in sent["loras"]] == [clip["loras"][0]["file"]]
     assert sent["shift_for_audio"] == spec.shift_for_audio and sent["fps"] == 24
     assert sent["num_frames"] == 22
+
+
+def test_clip_sizes_are_in_the_still_s_shape(client):
+    """The dialog names the size from here. It used to name the model's own
+    832x512, which told every portrait still its clip would come out wide."""
+    g = a_still(client)
+    main.store.set_dimensions(g.id, 896, 1152)
+    sizes = client.get(f"/api/generations/{g.id}/clip-sizes").json()
+    assert set(sizes) == set(main.registry.video_models)
+    for key, s in sizes.items():
+        assert s["height"] > s["width"], (key, s)
+        # and it is what /animate then queues
+        clip = client.post(f"/api/generations/{g.id}/animate",
+                           json={"model_key": key, "num_frames": 22}).json()
+        assert (clip["width"], clip["height"]) == (s["width"], s["height"])

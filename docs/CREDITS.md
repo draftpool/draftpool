@@ -32,6 +32,9 @@ them (see the [README](../README.md#license)).
 - [Qwen-Image-2512](https://huggingface.co/Qwen/Qwen-Image-2512) and
   [Qwen-Image-Edit-2511](https://huggingface.co/Qwen/Qwen-Image-Edit-2511):
   Alibaba Qwen team. The editor behind Edit and Combine.
+- [MiniMax H3 Image](https://huggingface.co/MiniMaxAI/MiniMax-H3-Image):
+  MiniMax, under the MiniMax-H3-Image Community License.
+- [MOSS Image](https://github.com/OpenMOSS/MOSS-Image): OpenMOSS.
 
 **Video**
 - [Wan 2.1 I2V 14B](https://huggingface.co/Wan-AI/Wan2.1-I2V-14B-480P) (Wan-AI,

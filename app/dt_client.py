@@ -102,6 +102,7 @@ class DrawThingsClient:
         clip_skip: int = 1,
         loras: Optional[list[dict[str, Any]]] = None,
         tiled_diffusion: bool = False,
+        tiled_decoding: bool = True,
         tile: int = 1024,
         upscaler: Optional[str] = None,
         upscaler_scale: int = 0,
@@ -165,10 +166,18 @@ class DrawThingsClient:
         # docs/decisions/PROMPT-LENGTH.md. Whether Draw Things' own
         # resolution-dependent shift setting is what overrides it was not
         # tested -- only that nothing this client can send changes the image.
-        # img2video is the exception and does send it; see VideoModelSpec.shift
+        # That does not hold for every model: on minimax-h3-image, shift 3
+        # sent with resolution_dependent_shift false came back a different
+        # image (mean difference 6.2; research/h3-image/), so at least one of
+        # the two fields is read there. Not yet measured as better or worse,
+        # so still not sent. img2video is the exception and does send it; see VideoModelSpec.shift
         # and docs/decisions/VIDEO.md, Finding 5.
         if max(width, height) >= 2048:
-            payload["tiled_decoding"] = True
+            # Sent either way, never left out: absent, Draw Things would use
+            # whatever its own app has selected, as with loras and upscaler.
+            # Off only for a model whose VAE draws a lattice when it is tiled
+            # (ModelSpec.tiled_decoding).
+            payload["tiled_decoding"] = tiled_decoding
             # Two different tilings, and only this one lifts a model's
             # resolution ceiling. tiled_decoding above tiles the VAE decode,
             # which bounds decode memory but does nothing for the denoiser:
@@ -285,6 +294,7 @@ class DrawThingsClient:
         sampler: Optional[str] = None,
         cfg: float = 1.0,
         seed: int = 0,
+        tiled_decoding: bool = True,
     ) -> bytes:
         """Enlarge an image through Draw Things' own upscaler, no diffusion.
 
@@ -321,6 +331,7 @@ class DrawThingsClient:
             sampler=sampler,
             upscaler=upscaler,
             upscaler_scale=scale,
+            tiled_decoding=tiled_decoding,
         )
         payload["init_images"] = [base64.b64encode(init_image_png).decode()]
         payload["denoising_strength"] = 0.0
