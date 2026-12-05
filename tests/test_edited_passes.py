@@ -151,6 +151,9 @@ async def test_finalize_plus_keeps_its_hint(client, monkeypatch):
 
     monkeypatch.setattr(main.llm, "describe", describe)
     monkeypatch.setattr(main.dt, "is_up", is_up)
+    # Ollama too: the job holds, forever, while the real one is not running
+    monkeypatch.setattr(main.llm, "is_up", is_up)
+    monkeypatch.setattr(main.llm, "has_vision", is_up)
     offline(monkeypatch)
     monkeypatch.setattr(main, "notify", lambda *a, **k: None)
     await main.run_job(r.json()["id"])

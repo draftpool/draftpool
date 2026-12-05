@@ -35,6 +35,7 @@ from .detailer import (
     repaint_region,
 )
 from . import civitai, dims, dt_audio, esrgan, migrate, tune, video
+from . import DATA_DIR, loras as lora_catalog
 from .dt_client import DrawThingsClient, DrawThingsStalled
 from . import vocab
 from .llm import META_TAGS, LlmError, OllamaClient, image_for_vision
@@ -65,7 +66,9 @@ from .schemas import (
     HideUninstalledRequest,
     CivitaiRefRequest,
     TuneAnswerRequest,
+    AddedLora,
     LoraChoiceRequest,
+    LoraIdentifyRequest,
     LoraSpec,
     ModelEnabledRequest,
     SavePromptsRequest,
@@ -73,7 +76,7 @@ from .schemas import (
     UpscaleRequest,
 )
 from .sessions import SessionBusy, StorageMisconfigured, Store
-from .settings import STAGES, SettingsStore
+from .settings import STAGES, STEP_MAX, STEP_MIN, SettingsStore
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
 log = logging.getLogger("draftpool")
@@ -91,6 +94,8 @@ VISION_REQUIRED = (
 migrate.run_on_startup()
 store = Store()
 settings_store = SettingsStore()
+# what each installed LoRA was found to be on Civitai (app/loras.py)
+lora_identities = lora_catalog.Identities(DATA_DIR)
 
 
 def _build_registry():
@@ -181,6 +186,81 @@ def stage_loras(stage) -> list[dict]:
     what the card was made with (see Generation.loras).
     """
     return [l.model_dump() for l in stage.loras]
+
+
+def _fixed_lora_files() -> set[str]:
+    """Every LoRA a model runs with on its own, fixed or as a ⚙ tick.
+
+    Never offered in the LoRA dialog: a tick's LoRA comes with the steps and
+    cfg it needs, and a second copy of a fixed one would double its weight.
+    """
+    files: set[str] = set()
+    for m in registry.models.values():
+        for stage in (*m._shipped.values(), m.draft, m.final, m.upscale):
+            files.update(l.file for l in stage.loras)
+        files.update(o.file for o in m.lora_options)
+    return files
+
+
+def lora_rows(spec) -> list[dict]:
+    """The LoRA dialog's rows for `spec`: every installed LoRA, and whether it fits."""
+    dirs = registry.draw_things.models_dirs
+    version = lora_catalog.model_version(spec.dt_filename, dirs)
+    known = lora_identities.all()
+    fixed = _fixed_lora_files()
+    return [lora_catalog.describe(l, known.get(l["file"]), version, fixed)
+            for l in lora_catalog.installed(dirs)]
+
+
+def added_loras(spec, source: Optional[Generation],
+                asked: Optional[list[AddedLora]], *, where_fits: bool = False) -> list[LoraSpec]:
+    """The LoRAs picked for a pass rendered by `spec` from `source`.
+
+    `asked` is what the LoRA dialog sent, each checked against what is
+    installed and what fits `spec`, and refused with the reason when it does
+    not -- a LoRA of another architecture is not an error Draw Things reports,
+    it renders as if it were absent. None means the dialog was not used: the
+    pass takes the LoRAs `source` was given, minus any that do not fit
+    `spec` (an upscale through a stand-in of another architecture), so a
+    character picked for the drafts is still that character after Faithful,
+    Upscale and Fix faces. The trigger words they put in the prompt are in
+    `source`'s prompt already, which the pass inherits.
+
+    `where_fits` is the composer's: one set of picks for every model the
+    drafts go to, each model taking the ones that fit it and rendering
+    without the rest. A file that is not installed is still refused.
+    """
+    if asked is None:
+        mine = [l for l in (source.loras or []) if l.added] if source else []
+        if not mine:
+            return []
+        fits = {r["file"] for r in lora_rows(spec) if r["fits"]}
+        return [l for l in mine if l.file in fits]
+    rows = {r["file"]: r for r in lora_rows(spec)}
+    out: list[LoraSpec] = []
+    for a in asked:
+        row = rows.get(a.file)
+        if row is None:
+            raise HTTPException(400, f"{a.file} is not a LoRA installed in Draw Things")
+        if not row["fits"] and where_fits:
+            continue
+        if not row["fits"]:
+            raise HTTPException(400, f"{row['title']} cannot run on {spec.label}: {row['why_not']}")
+        if any(l.file == a.file for l in out):
+            raise HTTPException(400, f"{row['title']} is picked twice")
+        if not row["weight_min"] <= a.weight <= row["weight_max"]:
+            raise HTTPException(400, f"{row['title']}: strength {a.weight:g} is outside "
+                                f"{row['weight_min']:g} to {row['weight_max']:g}")
+        out.append(LoraSpec(
+            file=a.file, weight=a.weight, civitai_version_id=row["civitai_version_id"],
+            added=True, label=row["title"], words=a.words.strip() or None,
+        ))
+    return out
+
+
+def with_lora_words(spec, prompt: str, added: list[LoraSpec]) -> str:
+    """`prompt` with the trigger words of the LoRAs in `added`, after the opener."""
+    return lora_catalog.add_words(prompt, [l.words for l in added if l.words], spec.quality_opener)
 
 
 def negative_for(spec, text: str) -> str:
@@ -450,6 +530,24 @@ def edit_frame(spec, width: int, height: int, full_size: bool, sizes) -> tuple[i
     return width, height
 
 
+def restyle_recipe(spec, width: int, height: int, strength: float):
+    """The stage and step count a Restyle of a width x height picture runs on.
+
+    At the final's size or under it, the final stage with the Faithful's
+    parity (`final.steps / strength`, so the pass does the final's work in
+    full). Above it the picture is an upscale, and the upscale stage's own
+    schedule is the recipe measured for that size: its step count as it
+    stands, of which img2img runs `steps x strength`. Parity with the final
+    there asked a 2048 frame for every step a 1024 one takes -- 12 real steps
+    against the upscale's two on the model this was noticed on, each at four
+    times the pixels, and a pass several times the cost of upscaling with the
+    same LoRA.
+    """
+    if dims.stage_size(width, height) > spec.final.size:
+        return spec.upscale, spec.upscale.steps
+    return spec.final, min(STEP_MAX, max(STEP_MIN, round(spec.final.steps / strength)))
+
+
 async def run_esrgan_job(gen) -> None:
     store.set_status(gen.id, "running")
     notify(gen.session_id, {"id": gen.id, "status": "running"})
@@ -699,7 +797,11 @@ async def run_job(gen_id: str) -> None:
                 image_b64, spec.prompt_style, spec.uses_negative_prompt, hint,
                 spec.prompt_guidance, spec.quality_opener, spec.prompt_budget,
             )
-            store.update_prompts(gen.id, variant.prompt, variant.negative_prompt)
+            # the LoRA dialog's trigger words were in the prompt this replaces,
+            # and the LLM describing the picture has no reason to write them
+            prompt = with_lora_words(spec, variant.prompt,
+                                     [l for l in gen.loras or [] if l.added])
+            store.update_prompts(gen.id, prompt, variant.negative_prompt)
             gen = store.get_generation(gen.id)
         if gen.kind == "upscale" and gen.parent_id:
             parent = store.get_generation(gen.parent_id)
@@ -1228,6 +1330,7 @@ async def models() -> list[dict]:
             log.exception("setting up a new import failed; config left as it was")
     registry.resolve_installed()
     tunable = _tunable_keys()
+    picks = _lora_picks_per_model()
     return [
         {
             "key": m.key,
@@ -1315,9 +1418,31 @@ async def models() -> list[dict]:
             "draft": m.draft.model_dump(),
             "final": m.final.model_dump(),
             "lora_options": [_lora_option_reply(o) for o in m.lora_options],
+            # how many installed LoRAs the LoRA dialog could offer on this
+            # model; the card shows its button only when there is one
+            "lora_picks": picks.get(m.key, 0),
         }
         for m in registry.models.values()
     ]
+
+
+def _lora_picks_per_model() -> dict[str, int]:
+    """How many installed LoRAs fit each model: lora_rows' answer, counted for all at once."""
+    dirs = registry.draw_things.models_dirs
+    try:
+        installed = lora_catalog.installed(dirs)
+    except Exception:  # noqa: BLE001 - the model list must still come back
+        log.exception("listing Draw Things' LoRAs failed")
+        return {}
+    if not installed:
+        return {}
+    fixed = _fixed_lora_files()
+    out: dict[str, int] = {}
+    for m in registry.models.values():
+        version = lora_catalog.model_version(m.dt_filename, dirs)
+        out[m.key] = sum(1 for l in installed
+                         if lora_catalog.describe(l, None, version, fixed)["fits"])
+    return out
 
 
 def _lora_option_reply(opt) -> dict:
@@ -1414,6 +1539,116 @@ async def set_civitai_version(model_key: str, req: CivitaiRefRequest) -> dict:
     _reload_registry()
     log.info("model %s is Civitai version %s: %s", model_key, version_id, message)
     return {"message": message, "civitai_version_id": version_id}
+
+
+# -- LoRAs picked per picture (app/loras.py) ------------------------------------
+
+
+async def _look_up_loras(rows: list[dict]) -> bool:
+    """Ask Civitai about each fitting LoRA never looked up; True when any answer came.
+
+    Once per file, ever: the answer, "none" included, is kept. An identified
+    one is also asked, once, for its author's strength advice -- a match
+    straight after it is found, an answer kept from before advice was, the
+    next time it is listed. Civitai being unreachable is not an answer and is
+    asked again next time.
+    """
+    todo = [r for r in rows if r["fits"]
+            and (not r["looked_up"] or (r["identified"] and not r["advice_known"]))]
+    if not todo:
+        return False
+    by_file = {l["file"]: l for l in lora_catalog.installed(registry.draw_things.models_dirs)}
+
+    async def one(row):
+        file = row["file"]
+        before = lora_identities.get(file)
+        try:
+            ident = (before if row["looked_up"]
+                     else await asyncio.to_thread(lora_catalog.identify_auto, by_file[file]))
+        except Exception as exc:  # noqa: BLE001 - offline, rate-limited: try again later
+            log.info("Civitai lookup of %s failed: %s", file, exc)
+            return file, None
+        try:
+            ident = await asyncio.to_thread(lora_catalog.with_advice, ident)
+        except Exception as exc:  # noqa: BLE001 - the identity stands; advice is asked again
+            log.info("Civitai strength advice for %s failed: %s", file, exc)
+        return file, (ident if ident != before else None)
+
+    answers = await asyncio.gather(*(one(r) for r in todo if r["file"] in by_file))
+    for file, ident in answers:
+        if ident is not None:
+            lora_identities.put(file, ident)
+    return any(ident is not None for _, ident in answers)
+
+
+@app.get("/api/loras")
+async def list_loras(model_key: Annotated[list[str], Query(min_length=1)]) -> dict:
+    """The LoRAs installed in Draw Things, for passes rendered by the `model_key`s.
+
+    One model for a card's pass; the composer's selected models for its
+    drafts, where a row fits when it fits any of them and `fits_models` says
+    which. Every LoRA is listed, fitting or not, so the dialog can say why
+    one is missing from the choice rather than leave it to be wondered about.
+    The first time a fitting one is seen, Civitai is asked what it is --
+    name, character or style, trigger words -- the only place that knows.
+    """
+    try:
+        specs = [registry.model_or_raise(k) for k in dict.fromkeys(model_key)]
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(404, str(exc))
+
+    def merged() -> list[dict]:
+        out: dict[str, dict] = {}
+        for spec in specs:
+            for row in lora_rows(spec):
+                have = out.setdefault(row["file"], {**row, "fits": False, "fits_models": []})
+                if row["fits"]:
+                    have["fits"] = True
+                    have["why_not"] = None
+                    have["fits_models"].append(spec.key)
+        return list(out.values())
+
+    rows = merged()
+    if await _look_up_loras(rows):
+        rows = merged()
+    dirs = registry.draw_things.models_dirs
+    return {
+        "models": [{"key": s.key, "label": s.label,
+                    "arch": lora_catalog.arch_label(lora_catalog.model_version(s.dt_filename, dirs))}
+                   for s in specs],
+        "max": lora_catalog.MAX_ADDED,
+        "loras": rows,
+    }
+
+
+@app.post("/api/loras/identify")
+async def identify_lora(req: LoraIdentifyRequest) -> dict:
+    """Say which Civitai version an installed LoRA is, from what its page shows.
+
+    For the ones the file-name match could not settle. An empty `ref` forgets
+    the answer on record, so the next listing looks it up again.
+    """
+    known = {l["file"] for l in lora_catalog.installed(registry.draw_things.models_dirs)}
+    if req.file not in known:
+        raise HTTPException(404, f"{req.file} is not a LoRA installed in Draw Things")
+    if not req.ref.strip():
+        lora_identities.put(req.file, None)
+        return {"file": req.file, "identity": None}
+    arch = next(l["version"] for l in lora_catalog.installed(registry.draw_things.models_dirs)
+                if l["file"] == req.file)
+    try:
+        version_id = (await asyncio.to_thread(lora_catalog.version_from_page, req.ref, arch,
+                                              file=req.file)
+                      or await asyncio.to_thread(version_from_ref, req.ref))
+        ident = await asyncio.to_thread(lora_catalog.identify_by_ref, version_id)
+        lora_catalog.check_base(ident, arch)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    except Exception as exc:  # noqa: BLE001 - the network's fault, said as such
+        raise HTTPException(502, f"could not ask Civitai about version: {exc}")
+    lora_identities.put(req.file, ident)
+    log.info("LoRA %s is Civitai version %s (%s)", req.file, version_id, ident.get("title"))
+    return {"file": req.file, "identity": ident}
 
 
 # -- Tune: a guessed model's settings, picked by eye (app/tune.py) --------------
@@ -1984,14 +2219,21 @@ def _queue_draft(
     parent_id: Optional[str] = None,
     aspect: str = dims.DEFAULT_ASPECT,
     batch: Optional[str] = None,
+    loras: Optional[list[AddedLora]] = None,
+    inherit_from: Optional[Generation] = None,
 ) -> Generation:
+    """Queue one draft; `loras` are the composer's picks (those that fit this
+    model), or with none given, `inherit_from`'s -- More like this and Refine
+    keep the character the picture was drafted with."""
     spec = registry.model_or_raise(model_key)
     width, height, used_aspect = draft_dims(spec, spec.draft, aspect)
+    added = (added_loras(spec, None, loras, where_fits=True) if loras is not None
+             else added_loras(spec, inherit_from, None))
     gen = store.create_generation(
         session_id=session_id,
         kind="draft",
         model_key=model_key,
-        prompt=prompt_for(spec, variant.prompt),
+        prompt=with_lora_words(spec, prompt_for(spec, variant.prompt), added),
         negative_prompt=negative_for(spec, variant.negative_prompt),
         seed=seed,
         width=width,
@@ -2000,7 +2242,7 @@ def _queue_draft(
         steps=spec.draft.steps,
         cfg=spec.draft.cfg if spec.draft.cfg is not None else spec.cfg,
         sampler=spec.draft.sampler or spec.sampler,
-        loras=stage_loras(spec.draft),
+        loras=stage_loras(spec.draft) + [l.model_dump() for l in added],
         parent_id=parent_id,
         variant_label=variant.label,
         batch=batch,
@@ -2016,8 +2258,8 @@ async def create_drafts(session_id: str, req: DraftRequest) -> list[Generation]:
     # an omitted ratio inherits the parent's, so Amend on a portrait stays a
     # portrait without the dialog having to pass the shape back
     aspect = req.aspect
+    parent = store.get_generation(req.parent_id) if req.parent_id else None
     if aspect is None:
-        parent = store.get_generation(req.parent_id) if req.parent_id else None
         aspect = inherited_aspect(parent) if parent else dims.DEFAULT_ASPECT
     created = []
     try:
@@ -2027,7 +2269,9 @@ async def create_drafts(session_id: str, req: DraftRequest) -> list[Generation]:
                     created.append(
                         _queue_draft(
                             session_id, variant, model_key, random_seed(),
-                            req.parent_id, aspect, req.batch,
+                            req.parent_id, aspect, req.batch, loras=req.loras,
+                            # Amend's drafts keep the picture's LoRAs
+                            inherit_from=parent,
                         )
                     )
     except (KeyError, ValueError) as exc:
@@ -2103,11 +2347,12 @@ async def finalize(gen_id: str, req: FinalizeRequest) -> Generation:
         spec.faithful_budget if kind == "faithful" else spec.final.size,
         dims.ratio(aspect), spec.shaped_cap(img2img=kind == "faithful"),
     )
+    added = added_loras(spec, parent, req.loras)
     gen = store.create_generation(
         session_id=parent.session_id,
         kind=kind,
         model_key=parent.model_key,
-        prompt=parent.prompt,
+        prompt=with_lora_words(spec, parent.prompt, added),
         describe_first=req.mode == "describe",
         negative_prompt=negative_for(spec, parent.negative_prompt),
         seed=parent.seed,
@@ -2127,7 +2372,7 @@ async def finalize(gen_id: str, req: FinalizeRequest) -> Generation:
         ),
         cfg=spec.final.cfg if spec.final.cfg is not None else spec.cfg,
         sampler=spec.final.sampler or spec.sampler,
-        loras=stage_loras(spec.final),
+        loras=stage_loras(spec.final) + [l.model_dump() for l in added],
         parent_id=parent.id,
     )
     job_queue.put_nowait(gen.id)
@@ -2151,7 +2396,7 @@ async def more_like_this(gen_id: str, req: MoreLikeThisRequest) -> list[Generati
                 created.append(
                     _queue_draft(
                         parent.session_id, variant, model_key, random_seed(),
-                        parent.id, inherited_aspect(parent),
+                        parent.id, inherited_aspect(parent), inherit_from=drawn,
                     )
                 )
     except (KeyError, ValueError) as exc:
@@ -2173,7 +2418,7 @@ async def refine(gen_id: str, req: RefineRequest):
     created = [
         _queue_draft(
             parent.session_id, v, spec.key, random_seed(), parent.id,
-            inherited_aspect(parent),
+            inherited_aspect(parent), inherit_from=parent,
         )
         for v in variants
     ]
@@ -2254,9 +2499,12 @@ async def upscale(gen_id: str, req: Optional[UpscaleRequest] = None) -> Generati
             f"{spec.label} renders at most {spec.upscale.size}px: it does not "
             "use tiled_diffusion, so a larger pass would come back blank",
         )
+    # what was picked in the LoRA dialog, else what the picture was made with
+    # (from the picture that was drawn, for an instruction edit)
+    added = added_loras(spec, drawn, req.loras if req else None)
     # queued with the prompt the picture was drawn from; the job folds the
     # edit orders into it before rendering (see edited_prompt)
-    return _queue_upscale(parent, spec, size, source=drawn if edited else None)
+    return _queue_upscale(parent, spec, size, source=drawn if edited else None, added=added)
 
 
 def _queue_upscale(
@@ -2264,8 +2512,9 @@ def _queue_upscale(
     spec,
     size: int,
     source: Optional[Generation] = None,
+    added: Optional[list[LoraSpec]] = None,
 ) -> Generation:
-    """Queue the 2048 pass for `parent`, rendered by `spec`.
+    """Queue the 2048 pass for `parent`, rendered by `spec`, with the `added` LoRAs.
 
     Every stage value comes from the model doing the work, not the one that
     made the image: when the two differ the stand-in has its own step count,
@@ -2289,7 +2538,7 @@ def _queue_upscale(
         session_id=parent.session_id,
         kind="upscale",
         model_key=spec.key,
-        prompt=words.prompt,
+        prompt=with_lora_words(spec, words.prompt, added or []),
         negative_prompt=negative_for(spec, words.negative_prompt),
         seed=parent.seed,
         width=width,
@@ -2298,7 +2547,7 @@ def _queue_upscale(
         steps=spec.upscale.steps,
         cfg=spec.upscale.cfg if spec.upscale.cfg is not None else spec.cfg,
         sampler=spec.upscale.sampler or spec.sampler,
-        loras=stage_loras(spec.upscale),
+        loras=stage_loras(spec.upscale) + [l.model_dump() for l in added or []],
         parent_id=parent.id,
     )
     job_queue.put_nowait(gen.id)
@@ -2318,7 +2567,13 @@ async def edit(gen_id: str, req: EditRequest) -> Generation:
         )
     if req.ref_image_b64 and not req.box:
         raise HTTPException(400, "select a target region when using a reference image")
+    if req.loras is not None and spec.edit_only:
+        raise HTTPException(400, f"{spec.label} edits by instruction and takes no LoRAs")
     prompt = req.prompt
+    if req.loras is not None and not prompt.strip():
+        # a Restyle: the picture's own prompt, not an instruction it was
+        # edited with
+        prompt = drawn_by(parent).prompt
     if spec.edit_only:
         # instruct models sometimes drift nearby colours/objects; this
         # standing guard suppresses it without the user having to type it
@@ -2335,6 +2590,17 @@ async def edit(gen_id: str, req: EditRequest) -> Generation:
         width, height = edit_frame(
             spec, width, height, req.full_size, registry.upscale_sizes
         )
+    # a repaint keeps the picture's LoRAs -- the character in the rectangle is
+    # still that character -- where they fit the model doing it; an
+    # instruction editor works from the picture alone
+    added = [] if spec.edit_only else added_loras(spec, drawn_by(parent), req.loras)
+    if req.loras is not None:
+        prompt = with_lora_words(spec, prompt, added)
+    stage, steps = spec.final, req.steps or spec.final.steps
+    if req.loras is not None and not req.box:
+        # a Restyle: the recipe is the server's, by the picture's size
+        stage, recipe_steps = restyle_recipe(spec, width, height, req.strength)
+        steps = req.steps or recipe_steps
     gen = store.create_generation(
         session_id=parent.session_id,
         kind="edit",
@@ -2345,10 +2611,10 @@ async def edit(gen_id: str, req: EditRequest) -> Generation:
         width=width,
         height=height,
         aspect=inherited_aspect(parent),
-        steps=req.steps or spec.final.steps,
-        cfg=spec.final.cfg if spec.final.cfg is not None else spec.cfg,
-        sampler=spec.final.sampler or spec.sampler,
-        loras=stage_loras(spec.final),
+        steps=steps,
+        cfg=stage.cfg if stage.cfg is not None else spec.cfg,
+        sampler=stage.sampler or spec.sampler,
+        loras=stage_loras(stage) + [l.model_dump() for l in added],
         parent_id=parent.id,
         strength=req.strength,
         region=json.dumps(req.box) if req.box else None,
@@ -2468,6 +2734,10 @@ def _loras_credited(gen: Generation, source: Generation) -> list[LoraSpec]:
         for lora in (*spec.lora_options, *(l for s in stages for l in s.loras)):
             if lora.civitai_version_id:
                 known.setdefault(lora.file, lora.civitai_version_id)
+    # a LoRA picked in the dialog before anyone said which Civitai version it is
+    for file, ident in lora_identities.all().items():
+        if ident.get("source") in ("match", "user") and ident.get("civitai_version_id"):
+            known.setdefault(file, int(ident["civitai_version_id"]))
     rows = [source] if gen.id == source.id else [source, gen]
     out = []
     for row in rows:
@@ -2984,6 +3254,11 @@ async def esrgan_upscale(gen_id: str, req: EsrganRequest) -> Generation:
         steps=0,
         cfg=0,
         sampler=f"Real-ESRGAN {esrgan.FLAVORS[req.flavor]}",
+        # Not rendered with any: the same pixels, enlarged. Recorded so a pass
+        # made from this picture -- Upscale, Fix faces, a repaint -- finds the
+        # LoRAs the picture was drawn with (added_loras) and its tick state
+        # (Registry.as_made), rather than losing both one step down the chain.
+        loras=[l.model_dump() for l in parent.loras] if parent.loras is not None else None,
         parent_id=parent.id,
     )
     # inline, not queued: seconds of CPU/GPU, independent of Draw Things
@@ -3073,7 +3348,9 @@ async def detail(gen_id: str, req: DetailRequest = DetailRequest()) -> Generatio
         steps=spec.final.steps,
         cfg=spec.final.cfg if spec.final.cfg is not None else spec.cfg,
         sampler=spec.final.sampler or spec.sampler,
-        loras=stage_loras(spec.final),
+        # the faces are the picture's character: its LoRAs come along
+        loras=stage_loras(spec.final)
+        + [l.model_dump() for l in added_loras(spec, drawn, None)],
         parent_id=parent.id,
         # recorded rather than left None so the params dialog shows what this
         # pass actually ran at, and Retry reproduces it

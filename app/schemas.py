@@ -19,6 +19,31 @@ class LoraSpec(BaseModel):
     # with it is published; see ModelSpec.civitai_version_id for why a hash
     # cannot stand in for it
     civitai_version_id: Optional[int] = None
+    # Set on a LoRA the user picked for a picture in a LoRA dialog, as
+    # against the stage's own (fixed or ticked): what the passes made from the
+    # picture inherit (main.added_loras). `label` is what the card calls it,
+    # `words` the trigger words it put in the prompt -- kept so Finalize+,
+    # which rewrites the prompt from the image, can put them back.
+    added: bool = False
+    label: Optional[str] = None
+    words: Optional[str] = None
+
+
+class AddedLora(BaseModel):
+    """One LoRA picked in a LoRA dialog: the composer's for drafts, a card's for one pass."""
+
+    file: str
+    weight: float = Field(default=1.0, ge=-3.0, le=3.0)
+    # trigger words to work into the prompt with it; "" adds none
+    words: str = Field(default="", max_length=600)
+
+
+class LoraIdentifyRequest(BaseModel):
+    """Which Civitai version an installed LoRA is: id, AIR or page address.
+    Empty forgets what was recorded, so it is looked up again."""
+
+    file: str
+    ref: str = ""
 
 
 class StageRecipe(BaseModel):
@@ -528,6 +553,8 @@ class UpscaleRequest(BaseModel):
     # one of registry.upscale_sizes -- anything above 2048 relies on
     # tiled_diffusion and is only offered for models that have it.
     size: Optional[int] = None
+    # the LoRA dialog's picks; None inherits the picture's (main.added_loras)
+    loras: Optional[list[AddedLora]] = Field(default=None, max_length=6)
 
 
 class DraftRequest(BaseModel):
@@ -547,6 +574,10 @@ class DraftRequest(BaseModel):
     # land in the same second. Reopening the session groups the rows back into
     # the rounds they were made in by this.
     batch: Optional[str] = None
+    # the composer's LoRA picks: each model takes the ones that fit it
+    # (main.added_loras). [] drafts with none; None takes the parent's when
+    # there is one, else none.
+    loras: Optional[list[AddedLora]] = Field(default=None, max_length=6)
 
 
 class StepsRequest(BaseModel):
@@ -602,6 +633,8 @@ class FinalizeRequest(BaseModel):
     # what to reach for when a particular draft is worth more time than the
     # rest of the batch. None uses the model's final steps as configured.
     steps: Optional[int] = Field(default=None, ge=STEP_MIN, le=STEP_MAX)
+    # the LoRA dialog's picks; None inherits the draft's (main.added_loras)
+    loras: Optional[list[AddedLora]] = Field(default=None, max_length=6)
 
 
 class MoreLikeThisRequest(BaseModel):
@@ -627,6 +660,11 @@ class EditRequest(BaseModel):
     # rather than seconds, and capped at what the model can render (2048, or
     # registry.upscale_sizes for a tiled_diffusion model)
     full_size: bool = False
+    # the LoRA dialog's Restyle: the picture again at its own size, with these
+    # LoRAs (their trigger words go into the prompt). None keeps the picture's
+    # own, as any edit does. With them, an empty prompt means the prompt the
+    # picture was drawn from.
+    loras: Optional[list[AddedLora]] = Field(default=None, max_length=6)
 
 
 class CombineRequest(BaseModel):

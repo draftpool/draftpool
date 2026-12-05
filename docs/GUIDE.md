@@ -154,6 +154,78 @@ made from it follows suit, so changing the switch only affects new drafts.
 A LoRA you haven't installed shows greyed out and the model runs without it.
 Where to get each one is in [Setup](SETUP.md#loras).
 
+## Style and character LoRAs
+
+Any style or character LoRA you have imported into Draw Things can go on a
+picture, several at once, each at its own strength. Speed LoRAs aren't listed
+here: they are the switches above.
+
+- **For drafts:** **LoRA…** beside **Generate drafts**. Use this for a
+  **character**. The drafts are where the figure is drawn, and Faithful,
+  Finalize and Upscale keep the LoRAs from there. The picks belong to the
+  session, like its prompts.
+- **On a card:** **LoRA…** next to Finalize on a draft, or next to Upscale on a
+  final. This runs that one pass with the LoRAs you tick. It suits a
+  **style**, or a character for **Finalize**, which redraws the whole picture.
+  Faithful keeps the draft's figure, so a character added there only half
+  lands. Upscale changes even less, so it won't turn the figure into someone
+  else. The dialog warns you when you try either.
+- **On a final, without upscaling:** **Restyle** in the same dialog redraws
+  the picture at its own size with the LoRAs you tick, keeping its
+  composition. **restyle strength** beside it sets how much may change: about
+  0.3 keeps nearly everything, the model's Faithful value (usually 0.5) is the
+  default, and 0.7 redraws much of the picture. It takes about as long as a
+  Faithful, or as an upscale when the picture is an upscaled one.
+
+A LoRA only runs on a model built on the same base, so each model is offered
+only the LoRAs made for it. When you draft with several models, each one takes
+the LoRAs that fit it and the rest render without them. A card's dialog lists
+what doesn't fit and why, under **more installed**.
+
+When you look for LoRAs on Civitai, set its **Base model** filter to the one
+for your model:
+
+| model | Civitai base model |
+|---|---|
+| Z-Image Turbo | ZImageTurbo, ZImageBase |
+| FLUX.1 schnell | Flux.1 S, Flux.1 D |
+| FLUX.2 klein 9B | Flux.2 Klein 9B, Flux.2 Klein 9B-base |
+| FLUX.3 klein 5.6B | Flux.3 Klein, Flux.3 Klein-base |
+| Krea 2 Turbo | Krea 2, Krea 2 Turbo |
+| Qwen Image 2512 | Qwen |
+| Qwen Image 2.1 Turbo | Qwen 2.1, and some filed as Qwen 2 |
+| MiniMax H3 Image | MiniMax H3 Image |
+| MOSS Image | MOSS Image |
+| the Anima models, and any Anima checkpoint you add | Anima |
+| Juggernaut XL Ragnarok, and any SDXL, Illustrious or Pony checkpoint you add | SDXL 1.0, Illustrious, NoobAI, Pony |
+
+The last row is one family as far as Draw Things is concerned, so any of
+those LoRAs runs on any of those models. Whether an Illustrious character
+suits a photographic SDXL model is your call; the dialog says what each
+LoRA was **trained on**.
+
+Tick a LoRA to see what it is. The dialog shows the character's name and its
+trigger words, the words the LoRA was trained to respond to. Most character
+LoRAs do little without them. The first one is added to the prompt for you;
+click the others to add or remove them, or type your own. They go right after
+the model's opener, and never twice.
+
+Each LoRA also shows the strength its author uses, when Civitai has it:
+**author uses 0.9** under its name, and once ticked, what the author's own
+description says about strength. The slider starts at the author's strength;
+**Use** puts it back after you have moved it. Lower each one a little when you
+stack several.
+
+The name and trigger words come from Civitai, looked up once the first time a
+LoRA is listed. If the lookup can't tell which LoRA it is, it says so and may
+suggest a few. Pick one, or paste the LoRA's Civitai page, AIR or version id.
+
+Everything made from a picture keeps its LoRAs: Faithful and Finalize from a
+draft, Upscale, Fix faces, a rectangle edit, More like this. The card's
+**+name** badge shows which, and **i** lists them. To change them for one pass,
+open that card's **LoRA…**; unticking them all runs the pass without. When you
+publish, the LoRAs Civitai knows go up with the picture as resources.
+
 ## Tuning a model you imported
 
 A checkpoint you import yourself is set up with the settings of its kind
@@ -290,14 +362,15 @@ object you mean.
   can use any installed model, not only the one that made the picture: an
   anime model for a character in a photo, say. Instructions and additions
   go to an instruction editor: **Qwen Image 2.1 Turbo (instruct)** by
-  default, about a minute an edit, or **Qwen Edit**, about a minute and a
-  half with Lightning, which holds the rest of the picture a little more
+  default, about a minute and a half an edit, or **Qwen Edit**, about the
+  same with Lightning, which holds the rest of the picture a little more
   exactly but sets a replacement down in front of the old thing instead of
   in its place.
 - **steps** starts at the chosen model's own count. Too few leaves the edited
   area soft and washed out. Qwen Edit needs 4 with Lightning and gains nothing
   from more; without it, about 8 for a colour change, 16 to replace something
-  and 24 or more to add something. Qwen Image 2.1 Turbo runs 8.
+  and 24 or more to add something. Qwen Image 2.1 Turbo runs 12, and fewer
+  comes out soft.
 
 More on what edits can and can't do:
 [Deep dive](DEEP-DIVE.md#edit-what-it-can-and-cannot-change).

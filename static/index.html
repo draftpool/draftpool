@@ -123,6 +123,7 @@
   #promptPlan a { color: var(--accent); }
   #promptHygiene { color: var(--warn); margin-top: 8px; }
   #promptHygiene a { color: var(--accent); }
+  #loraLine a, .loraSub a { color: var(--accent); }
   #promptHygiene code {
     background: var(--panel2); border-radius: 4px; padding: 1px 4px; font-size: 12px;
   }
@@ -373,6 +374,44 @@
   .badge.vtag.d-tags { color: var(--tags); }
   .badge.vtag.d-prose { color: var(--prose); }
   .badge.kind-esrgan { color: #c69cf5; }
+  /* a LoRA picked for this picture: the name of what was added, not a file */
+  .badge.lora { color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 600; }
+  /* the LoRA dialog: one row per LoRA, its details opened by the tick */
+  .loraRow { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0 0 6px; background: var(--panel2); }
+  .loraRow.on { border-color: var(--accent); }
+  /* the name keeps its line: what it is for goes on the line under it, so a
+     LoRA that fits eleven models does not squeeze its own name to a letter */
+  .loraHead { display: flex; align-items: center; gap: 10px; }
+  .loraHead label { display: flex; align-items: center; gap: 8px; cursor: pointer; flex: 1 1 auto; min-width: 0; }
+  .loraHead .loraTitle { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .loraHead .loraKind { flex: none; }
+  .loraHead .loraW { flex: none; }
+  .loraSub { color: var(--muted); font-size: 11.5px; }
+  .loraMeta { margin: 2px 0 0 26px; }
+  /* the LoRA dialogs can be dragged bigger from the corner */
+  .loraDlg { width: min(860px, 90vw); min-width: min(520px, 90vw); max-width: 90vw;
+             max-height: 88vh; overflow: auto; resize: both; padding: 18px 18px 0; box-sizing: border-box; }
+  /* the buttons stay in reach however long the list is */
+  .loraDlg .loraActions { position: sticky; bottom: 0; background: var(--panel);
+                          margin-top: 10px; padding: 10px 0 18px; }
+  .loraW { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+  .loraW input[type=range] { width: 120px; }
+  .loraW input[type=number] { width: 58px; }
+  .loraKind { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+  .loraKind.character { color: var(--tags); }
+  .loraKind.style { color: var(--prose); }
+  .loraMore { margin: 8px 0 2px 26px; font-size: 12.5px; }
+  .loraMore .who { margin: 0 0 6px; }
+  .loraMore .authorW { margin: 0 0 6px; }
+  .loraMore .authorW .note { color: var(--muted); font-style: italic; margin: 2px 0 0; }
+  .loraMore .authorW .useW { padding: 1px 8px; font-size: 11.5px; margin-left: 6px; }
+  .loraMore .words { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 6px; }
+  .loraMore .words .chip { padding: 3px 9px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .loraMore input.wordsBox, .loraMore input.civRef { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font: inherit; font-size: 12.5px; }
+  .loraMore .civRow { display: flex; gap: 6px; margin-top: 6px; }
+  .loraMore .civRow input { flex: 1; }
+  .loraOther { color: var(--muted); font-size: 12px; margin: 6px 0 8px; }
+  .loraOther li { margin: 2px 0; }
   /* session totals: one line, folded, sitting between the composer and the
      grid. It is a readout, so it gets no panel of its own -- a bordered box
      here would compete with the cards for attention it does not deserve. */
@@ -830,9 +869,11 @@
       <div class="fieldBody">
         <div class="row" id="generateRow">
           <label class="num" title="How many images to generate per prompt and model">seeds each <input type="number" id="seedsPer" value="2" min="1" max="8"></label>
+          <button id="loraBtn" class="secondary" hidden title="Style and character LoRAs from Draw Things for the drafts, at strengths you pick: each selected model takes the ones made for it. The place for a character, since the drafts are where the figure is composed; Faithful, Finalize and Upscale keep them.">LoRA…</button>
           <button id="generateBtn" title="Queue low-res drafts: every prompt variant × the models that read it × seeds. Your own prompt goes to every selected model, with each one's quality opener, unless its orig line under the prompt box says it is left out">Generate drafts</button>
           <span id="genCount"></span>
         </div>
+        <p class="hint" id="loraLine" style="display:none"></p>
         <p class="hint">Without enrichment your prompt is used exactly as written. Drafts are low-res previews; use "Faithful" to keep a draft's exact composition at high res.</p>
       </div>
     </div>
@@ -1051,6 +1092,12 @@ let selectedAspect = "1:1";  // the shape the composer will generate at
 let session = null;       // {id, instruction}
 let cards = new Map();     // gen_id -> card element
 let sse = null;
+// [{file, weight, words, title}]: what the next Generate drafts with (see
+// showComposerLoras). Part of the session's composer, saved and restored with
+// it (savePrompts, restoreComposer), so switching sessions never carries one
+// session's character into another's drafts. Declared up here because the
+// composer is drawn before the LoRA code further down has run.
+let composerLoras = [];
 let llmVision = null;      // can the selected LLM read images? null = unknown
 
 $("#helpBtn").onclick = () => $("#helpDlg").showModal();
@@ -2327,6 +2374,8 @@ function syncNegativeBox() {
 
 function renderPlanLine() {
   syncNegativeBox();
+  // the LoRA button follows the selection: shown while a selected model has one
+  renderLoraLine();
   const el = $("#promptPlan");
   if (!el) return;
   const groups = selectionByStyle();
@@ -3268,6 +3317,8 @@ async function savePrompts(groups, instruction) {
         // without it here a session with no enriched blocks had nothing but
         // its instruction to come back to
         negative: composerNegative(),
+        // the drafts' LoRAs are this session's, like its prompts
+        ...(composerLoras.length ? { loras: composerLoras } : {}),
         // unticked is the exception, so only that is worth writing down
         ...($("#includeOrig").checked ? {} : { include_original: false }),
         groups: groups.map(g => ({
@@ -3355,6 +3406,8 @@ function restoreComposer(state) {
   clearVariants();
   const negBox = $("#negative");
   if (negBox) negBox.value = state.negative || "";
+  composerLoras = Array.isArray(state.loras) ? state.loras : [];
+  renderLoraLine();
   const keys = (state.models || []).filter(k => chipEls.has(k));
   if (keys.length) {
     selectedModels = new Set(keys);
@@ -3440,6 +3493,8 @@ function composerRequests() {
   return { requests, asWritten: covered.size ? uncovered.map(k => modelByKey(k).label) : [] };
 }
 
+$("#loraBtn").onclick = () => showComposerLoras();
+
 $("#generateBtn").onclick = async () => {
   if (!selectedModels.size) return toast("Select at least one model");
   const { requests, error, asWritten, dropped } = composerRequests();
@@ -3459,7 +3514,8 @@ $("#generateBtn").onclick = async () => {
   try {
     const batches = await Promise.all(requests.map(r =>
       api(`/api/sessions/${s.id}/drafts`, { method: "POST",
-      body: { ...r, seeds_per_combo: seeds, aspect: selectedAspect, batch }})));
+      body: { ...r, seeds_per_combo: seeds, aspect: selectedAspect, batch,
+              loras: composerLoras.map(({ file, weight, words }) => ({ file, weight, words })) }})));
     const gens = batches.flat();
     addRound(`Drafts · ${gens.length} images`, gens);
     renderOrigLine();  // its "drafted N× already" just went up
@@ -4014,6 +4070,13 @@ function makeCard(g, ptag = null) {
   const fSteps = model.final ? model.final.steps : 0;
   const faithfulTip = `img2img from this draft at high resolution: keeps this exact composition. Runs the full schedule this model's finals were measured at, which costs about twice a half-step pass.`;
   const op = opLabel(g);
+  // The LoRA dialog runs the passes this card offers (Faithful and Finalize
+  // on a draft, Upscale on anything else) with style and character LoRAs on
+  // them, so it is offered where those are and the model has one that fits.
+  const loraBtn = isVideo ? "" : !isFinal
+    ? (model.lora_picks ? `<button data-act="loras" class="secondary" title="Faithful or Finalize this draft with style or character LoRAs from Draw Things, at the strengths you pick. Everything made from the result keeps them.">LoRA…</button>` : "")
+    : (upModel.lora_picks && (!upBlock || canRestyle(upModel))
+        ? `<button data-act="loras" class="secondary" title="Restyle at this size, or upscale, with style or character LoRAs from Draw Things, at the strengths you pick${addedLoras(g).length ? ": this picture's own are ticked" : ""}.">LoRA…</button>` : "");
   // T and P are the two prompt sets, kept as single letters so the badge stays
   // one glyph wide: T is the danbooru-worded set, P the plain-prose one.
   const ptagDialect = ptag && ptag[0] === "T" ? " of the danbooru set"
@@ -4030,7 +4093,7 @@ function makeCard(g, ptag = null) {
     <div class="meta">
       <span class="badge kind-${g.kind}" title="${esc(opHelp(g))}">${op}</span>
       ${ptag ? `<span class="badge vtag ${ptag[0] === "T" ? "d-tags" : ptag[0] === "P" ? "d-prose" : ""}" title="${esc(ptagHelp)}">${ptag}</span>` : ""}
-      <span class="badge model">${modelLabel(effectiveModel(g))}</span>
+      <span class="badge model">${modelLabel(effectiveModel(g))}</span>${loraBadge(g)}
       <span class="seed">seed ${g.seed}</span>
       <span class="dur" title="Generation time">${fmtDur(g.duration_s)}</span>${g.parent_id ? `<a class="fromLink" title="${g.source_id ? "Jump to the scene this picture was combined into" : "Jump to the original this image was made from"}">⤴ from ${g.parent_id.slice(0,6)}</a>` : ""}${g.source_id ? `<a class="fromLink srcLink" title="Jump to the picture the subject was taken from"> + ${g.source_id.slice(0,6)}</a>` : ""}${pubMark(g)}
     </div>
@@ -4049,6 +4112,7 @@ function makeCard(g, ptag = null) {
                 }</select>`
               : ""
           }</span>`) : ""}
+      ${loraBtn}
       ${isFinal && img2img ? `<button data-act="detail" class="secondary" title="ADetailer-style pass: detects faces and re-renders each at high detail. The detector keys on eyes, so a blindfold, visor or mask defeats it &mdash; drag a box around the face in the dialog to point at it">Fix faces</button>` : ""}
       ${ESRGAN_OK
         ? `<button data-act="esrgan" class="secondary" title="Fast non-generative 2x upscale (Real-ESRGAN, seconds, no Draw Things): sharpens pixels without changing anything. Different method from Upscale, which redraws detail generatively. Can be applied repeatedly.">2x fast</button>`
@@ -4083,7 +4147,7 @@ function makeCard(g, ptag = null) {
   if (g.width && g.height) card.dataset.dims = `${g.width}x${g.height}`;
   if (g.video_ext) card.dataset.videoExt = g.video_ext;
   setFinalizeTips(card, g);
-  const instant = new Set(["params", "edit", "esrgan", "animate", "detail", "reveal", "lineage"]);
+  const instant = new Set(["params", "edit", "esrgan", "animate", "detail", "reveal", "lineage", "loras"]);
   card.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
     if (b.disabled) return;
     const label = b.textContent;
@@ -4234,6 +4298,8 @@ async function act(action, g, card) {
       );
     } else if (action === "detail") {
       showDetail(g);
+    } else if (action === "loras") {
+      showLoras(g, card);
     } else if (action === "more") {
       const gens = await api(`/api/generations/${g.id}/more`, { method: "POST", body: { count: 4 }});
       addRound(`More like ${g.id.slice(0,6)}`, gens);
@@ -4340,6 +4406,395 @@ function showDetail(g) {
     }
   };
   v.showModal();
+}
+
+// ---- LoRAs picked for a picture ----------------------------------------------
+// Style and character LoRAs from Draw Things. The stage's own LoRAs (fixed,
+// and the ⚙ ticks) are the server's and never shown here; these are the ones
+// marked `added` on the row, which every pass made from the picture inherits
+// (main.added_loras). Picked in two places, because where a LoRA goes in
+// decides how much of it lands:
+//
+//   the composer   the drafts render with them, so a character is in the
+//                  composition from the start; Faithful, Finalize and Upscale
+//                  then carry it on without being asked
+//   a card         a pass that adds them late: a style over a finished
+//                  picture, or a character redrawn whole by Finalize. Faithful
+//                  keeps the figure the draft drew without it, which is why
+//                  the dialog says so when a character is ticked there
+//
+// What fits is the server's call -- Draw Things records each LoRA's
+// architecture and each model's, and a LoRA loads only on its own -- and what
+// each one is (name, character or style, trigger words) comes from Civitai
+// (app/loras.py).
+
+const addedLoras = g => (g.loras || []).filter(l => l.added);
+
+function loraBadge(g) {
+  const mine = addedLoras(g);
+  if (!mine.length) return "";
+  const names = mine.map(l => `${l.label || l.file}${l.weight !== 1 ? ` ${l.weight}` : ""}`);
+  const text = mine.length === 1 ? `+${mine[0].label || "LoRA"}` : `+${mine.length} LoRAs`;
+  return ` <span class="badge lora" title="${esc("Made with " + names.join(", ") + ". Faithful, Finalize, Upscale, Fix faces and Edit on it keep them.")}">${esc(text.length > 28 ? text.slice(0, 27) + "…" : text)}</span>`;
+}
+
+// what was last picked for a pass on each model, so the second draft of the
+// same character starts where the first one did
+const LORA_MEMORY = "draftpool.loraPicks";
+function rememberedLoras(key) {
+  try { return (JSON.parse(localStorage.getItem(LORA_MEMORY) || "{}")[key]) || []; }
+  catch { return []; }
+}
+function rememberLoras(key, picks) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LORA_MEMORY) || "{}");
+    all[key] = picks;
+    localStorage.setItem(LORA_MEMORY, JSON.stringify(all));
+  } catch {}
+}
+
+// "a, b" with `w` taken out or put in, as a phrase among commas
+function toggleWords(text, w) {
+  const parts = text.split(/\s*,\s*/).filter(Boolean);
+  const wp = w.split(/\s*,\s*/).filter(Boolean);
+  const has = wp.every(p => parts.some(x => x.toLowerCase() === p.toLowerCase()));
+  const out = has
+    ? parts.filter(x => !wp.some(p => p.toLowerCase() === x.toLowerCase()))
+    : [...parts, ...wp.filter(p => !parts.some(x => x.toLowerCase() === p.toLowerCase()))];
+  return out.join(", ");
+}
+const hasWords = (text, w) => {
+  const parts = text.split(/\s*,\s*/).filter(Boolean).map(x => x.toLowerCase());
+  const wp = w.split(/\s*,\s*/).filter(Boolean);
+  return wp.length > 0 && wp.every(p => parts.includes(p.toLowerCase()));
+};
+
+// The dialog both places share: the list, the ticks, strengths and trigger
+// words, Civitai identification. The caller brings the heading, the intro,
+// the buttons (each `data-go`) and what a press does with the picks.
+//   keys      the models the picks are for; a row fits when it fits any
+//   prior     [{file, weight, words}] ticked when it opens
+//   advice    (rows ticked) -> html, a warning under the list, or ""
+//   onGo      async (go, picks, rows) -> true to close
+async function loraDialog({ keys, prior, heading, intro, buttons, advice, onGo }) {
+  const v = $("#viewer");
+  const picked = new Map((prior || []).map(p => [p.file, { ...p }]));
+  const several = keys.length > 1;
+  const labelOf = k => (MODELS.find(m => m.key === k) || {}).label || k;
+  let rows = [], max = 6;
+
+  v.innerHTML = `
+    <div class="loraDlg">
+      <h3 style="margin:0 0 8px;font-size:14px">${heading}</h3>
+      ${intro}
+      <div id="loraList"><p class="hint">Reading Draw Things' LoRAs… the first time, Civitai is asked what each one is, which takes a few seconds.</p></div>
+      <div id="loraOther"></div>
+      <p class="hint" id="loraAdds" style="margin:8px 0 0"></p>
+      <div id="loraAdvice"></div>
+      <div class="row loraActions">${buttons}
+        <button id="loraCancel" class="secondary">Cancel</button>
+      </div>
+    </div>`;
+  v.onclick = null;
+  v.querySelector("#loraCancel").onclick = () => v.close();
+  v.showModal();
+
+  const sync = () => {
+    const n = picked.size;
+    v.querySelectorAll(".loraRow").forEach(el => {
+      const on = picked.has(el.dataset.file);
+      el.classList.toggle("on", on);
+      el.querySelector(".loraMore").hidden = !on;
+      // the limit greys the rest rather than refusing the click
+      el.querySelector("input.pick").disabled = !on && n >= max;
+    });
+    const words = [...picked.values()].map(p => p.words).filter(Boolean);
+    v.querySelector("#loraAdds").innerHTML = !n
+      ? "No LoRA ticked."
+      : `${n} LoRA${n > 1 ? "s" : ""}. ${words.length
+          ? `Adds to the prompt, after the model's opener: <b>${esc(words.join(", "))}</b> (a phrase already in it is not added twice).`
+          : "Nothing is added to the prompt."}`;
+    v.querySelector("#loraAdvice").innerHTML = advice
+      ? advice(rows.filter(r => picked.has(r.file))) : "";
+  };
+
+  const rowHtml = r => {
+    const p = picked.get(r.file);
+    const w = p ? p.weight : r.weight;
+    const kind = r.kind || (r.identified ? "" : "unidentified");
+    // which of the selected models take it: nothing when all of them do, the
+    // names when they are few, a count (names on hover) when they are many
+    const fm = r.fits_models || [];
+    const forWhich = !several || fm.length === keys.length ? ""
+      : fm.length <= 2 ? `for ${fm.map(k => esc(labelOf(k))).join(", ")}`
+      : `<span title="${esc(fm.map(labelOf).join(", "))}">for ${fm.length} of the ${keys.length} selected models</span>`;
+    // the author's strength: the weights on their own example pictures, in
+    // short on the line under the name, and in full with their description's
+    // own words once ticked
+    const fmtW = x => String(+(+x).toFixed(2));
+    const ar = r.author_range;
+    const span = ar && ar[0] !== ar[1] ? `${fmtW(ar[0])}–${fmtW(ar[1])}` : fmtW(r.author_weight);
+    // counted from the pictures whose generation data names it, which need
+    // not be all of them
+    const pics = `${r.author_samples === 1 ? "one" : r.author_samples} of their example pictures`;
+    const authorShort = r.author_weight == null ? ""
+      : `<span title="The strength its author used on ${pics} on Civitai">author uses ${span}</span>`;
+    const notes = r.weight_notes || [];
+    const strength = r.author_weight != null || notes.length ? `<div class="authorW">
+        <div>Strength from its author${r.author_weight != null
+          ? `: <b>${span}</b> on ${pics} on Civitai${ar[0] !== ar[1] ? `, ${fmtW(r.author_weight)} typically` : ""}
+             <button class="secondary useW" data-w="${r.author_weight}" title="Set the strength to ${fmtW(r.author_weight)}">Use ${fmtW(r.author_weight)}</button>`
+          : ""}</div>
+        ${notes.map(n => `<div class="note">“${esc(n)}”</div>`).join("")}</div>`
+      : r.identified && r.advice_known
+        ? `<p class="hint" style="margin:0 0 4px">Its Civitai page gives no strength: 1 is as trained.</p>` : "";
+    const sub = [
+      r.base_model ? `trained on ${esc(r.base_model)}` : "",
+      forWhich,
+      authorShort,
+      r.civitai_model_id ? `<a href="https://civitai.com/models/${r.civitai_model_id}${r.civitai_version_id ? `?modelVersionId=${r.civitai_version_id}` : ""}" target="_blank" rel="noopener">Civitai ↗</a>` : "",
+    ].filter(Boolean).join(" · ");
+    const words = r.trigger_words || [];
+    const who = r.kind === "character"
+      ? `<p class="who">Character: <b>${esc(r.title)}</b>${r.civitai_name && r.civitai_name !== r.title ? ` <span class="loraSub">(${esc(r.civitai_name)})</span>` : ""}</p>`
+      : "";   // a style or concept is named by its title already
+    const cands = r.candidates || [];
+    const ident = r.identified ? "" : `
+      <p class="hint" style="margin:0 0 4px">Not found on Civitai by its file name, so its name and trigger words are unknown. Paste its Civitai page, AIR or version id to say which it is${cands.length ? ", or pick it if it is one of these:" : "."}</p>
+      ${cands.length ? `<div class="words">${cands.map(c =>
+        `<span class="chip cand" data-ref="${c.civitai_version_id}" title="${esc(`${c.model} · ${c.version} · ${c.base_model}`)}">${esc(c.title)} · ${esc(c.base_model || "")}</span>`).join("")}</div>` : ""}
+      <div class="civRow"><input class="civRef" placeholder="https://civitai.com/models/… or urn:air:… or 3426860"><button class="secondary civSet">Set</button></div>`;
+    return `<div class="loraRow" data-file="${esc(r.file)}">
+      <div class="loraHead">
+        <label title="${esc(r.civitai_name || r.title)} · ${esc(r.file)}"><input type="checkbox" class="pick" ${p ? "checked" : ""}>
+          <span class="loraTitle">${esc(r.title)}</span>
+          ${kind ? `<span class="loraKind ${esc(kind)}">${esc(kind)}</span>` : ""}</label>
+        <span class="loraW" title="How strongly the LoRA is applied. 1 is as trained; it starts at the strength its author used on Civitai when that is known. Stacking several usually wants each one lower.">strength
+          <input type="range" class="wRange" min="${r.weight_min}" max="${r.weight_max}" step="0.05" value="${w}">
+          <input type="number" class="wNum" min="${r.weight_min}" max="${r.weight_max}" step="0.05" value="${w}"></span>
+      </div>
+      ${sub ? `<div class="loraSub loraMeta">${sub}</div>` : ""}
+      <div class="loraMore" hidden>
+        ${who}
+        ${strength}
+        ${words.length ? `<div>Trigger words <span class="loraSub">· click to add or remove</span></div>
+          <div class="words">${words.map(t => `<span class="chip tw" data-w="${esc(t)}" title="${esc(t)}">${esc(t)}</span>`).join("")}</div>`
+          : r.identified ? `<p class="hint" style="margin:0 0 4px">Its Civitai page lists no trigger words: it applies without any.</p>` : ""}
+        <input class="wordsBox" placeholder="words to add to the prompt with this LoRA" value="${esc(p ? p.words : "")}">
+        ${ident}
+      </div>
+    </div>`;
+  };
+
+  const wire = () => {
+    v.querySelectorAll(".loraRow").forEach(el => {
+      const file = el.dataset.file;
+      const r = rows.find(x => x.file === file);
+      const box = el.querySelector(".wordsBox");
+      const markChips = () => el.querySelectorAll(".chip.tw").forEach(c =>
+        c.classList.toggle("selected", hasWords(box.value, c.dataset.w)));
+      el.querySelector("input.pick").onchange = e => {
+        if (e.target.checked) {
+          // the first trigger word is the one the author asks for; the rest
+          // are usually outfits and alternatives, left to be clicked
+          const words = box.value || (r.trigger_words || [])[0] || "";
+          box.value = words;
+          picked.set(file, { file, weight: +el.querySelector(".wNum").value, words });
+        } else picked.delete(file);
+        markChips(); sync();
+      };
+      const setW = val => {
+        el.querySelector(".wRange").value = val; el.querySelector(".wNum").value = val;
+        if (picked.has(file)) picked.get(file).weight = +val;
+      };
+      el.querySelector(".wRange").oninput = e => setW(e.target.value);
+      el.querySelector(".wNum").onchange = e => setW(Math.min(r.weight_max, Math.max(r.weight_min, +e.target.value || 0)));
+      const useW = el.querySelector(".useW");
+      if (useW) useW.onclick = () => setW(Math.min(r.weight_max, Math.max(r.weight_min, +useW.dataset.w)));
+      box.oninput = () => { if (picked.has(file)) picked.get(file).words = box.value.trim(); markChips(); sync(); };
+      el.querySelectorAll(".chip.tw").forEach(c => c.onclick = () => {
+        box.value = toggleWords(box.value, c.dataset.w);
+        box.oninput();
+      });
+      const identify = async ref => {
+        try {
+          await api("/api/loras/identify", { method: "POST", body: { file, ref } });
+          await load();
+        } catch (e) { toast("Could not identify it: " + e.message); }
+      };
+      el.querySelectorAll(".chip.cand").forEach(c => c.onclick = () => identify(c.dataset.ref));
+      const set = el.querySelector(".civSet");
+      if (set) set.onclick = () => identify(el.querySelector(".civRef").value);
+      markChips();
+    });
+  };
+
+  const render = () => {
+    const fit = rows.filter(r => r.fits);
+    // a pick remembered from before that no longer fits is dropped, not sent
+    for (const f of [...picked.keys()]) if (!fit.some(r => r.file === f)) picked.delete(f);
+    const who = several ? "any of the selected models" : esc(labelOf(keys[0]));
+    v.querySelector("#loraList").innerHTML = fit.length
+      ? fit.map(rowHtml).join("")
+      : `<p class="hint">No LoRA installed in Draw Things fits ${who}.</p>`;
+    const other = rows.filter(r => !r.fits && !r.accelerator);
+    v.querySelector("#loraOther").innerHTML = other.length
+      ? `<details class="loraOther"><summary>${other.length} more installed, not for ${who}</summary><ul>${
+          other.map(r => `<li><b>${esc(r.title)}</b> — ${esc(r.why_not)}</li>`).join("")}</ul></details>`
+      : "";
+    wire(); sync();
+  };
+
+  const load = async () => {
+    const qs = keys.map(k => `model_key=${encodeURIComponent(k)}`).join("&");
+    const res = await api(`/api/loras?${qs}`);
+    rows = res.loras; max = res.max || max;
+    if (v.open) render();
+  };
+  try { await load(); }
+  catch (e) { v.querySelector("#loraList").innerHTML = `<p class="hint">Could not list the LoRAs: ${esc(e.message)}</p>`; return; }
+
+  v.querySelectorAll("[data-go]").forEach(b => b.onclick = async () => {
+    const picks = [...picked.values()].map(p => ({ file: p.file, weight: p.weight, words: p.words || "" }));
+    const label = b.textContent;
+    // back as they were after a failure: an Upscale with no size above the
+    // picture stays disabled beside a Restyle that can still run
+    const was = [...v.querySelectorAll("[data-go]")].map(x => [x, x.disabled]);
+    was.forEach(([x]) => x.disabled = true);
+    b.textContent = "…";
+    try {
+      if (await onGo(b.dataset.go, picks, rows)) v.close();
+    } catch (e) { toast("LoRA pass failed: " + e.message); }
+    if (v.open) {
+      was.forEach(([x, d]) => x.disabled = d);
+      b.textContent = label;
+    }
+  });
+}
+
+// -- the composer: drafts with LoRAs ---------------------------------------------
+
+function renderLoraLine() {
+  const btn = $("#loraBtn"), line = $("#loraLine");
+  if (!btn) return;
+  const fitting = [...selectedModels].filter(k => (modelByKey(k) || {}).lora_picks);
+  btn.hidden = !fitting.length && !composerLoras.length;
+  btn.textContent = composerLoras.length ? `LoRA (${composerLoras.length})…` : "LoRA…";
+  line.style.display = composerLoras.length ? "" : "none";
+  line.innerHTML = composerLoras.length
+    ? `Drafts render with ${composerLoras.map(p => `<b>${esc(p.title || p.file)}</b>${p.weight !== 1 ? ` ${p.weight}` : ""}`).join(", ")}`
+      + ` on each selected model it fits; the others render without. Faithful, Finalize and Upscale keep them. `
+      + `<a href="#" id="loraClear">clear</a>`
+    : "";
+  const clear = $("#loraClear");
+  if (clear) clear.onclick = e => { e.preventDefault(); composerLoras = []; renderLoraLine(); saveComposerSoon(); };
+}
+
+function showComposerLoras() {
+  const keys = [...selectedModels].filter(k => (modelByKey(k) || {}).lora_picks);
+  if (!keys.length) return toast("None of the selected models has a LoRA installed that fits it");
+  return loraDialog({
+    keys, prior: composerLoras,
+    heading: "LoRAs for the drafts",
+    intro: `<p class="hint" style="margin:0 0 10px">Tick the style and character LoRAs the drafts render with, and how strongly. This is where a <b>character</b> belongs: the drafts are where the figure is composed, and Faithful, Finalize and Upscale carry the LoRA on from there. Each selected model takes the ones made for its architecture; the rest of the models render without them. A character LoRA usually needs its trigger words in the prompt: the ones ticked under it are added for you.</p>`,
+    buttons: `<button data-go="use" title="Draft with these from the next Generate on">Use for the drafts</button>`,
+    onGo: async (go, picks, rows) => {
+      composerLoras = picks.map(p => ({ ...p, title: (rows.find(r => r.file === p.file) || {}).title || p.file }));
+      renderLoraLine();
+      saveComposerSoon();
+      return true;
+    },
+  });
+}
+
+// -- a card: a pass with LoRAs ---------------------------------------------------
+
+// Restyle is an img2img pass by a generator: not for a model that crashes
+// on img2img, and not for an instruction editor, which takes no LoRAs
+function canRestyle(m) {
+  return !!(m && m.final) && m.supports_img2img !== false && !m.edit_only;
+}
+
+function showLoras(g, card) {
+  const isFinal = g.kind !== "draft";
+  // the model that will render the pass: the picture's own for a final or
+  // a Faithful, and for an instruction edit the checkpoint that drew it
+  const key = isFinal ? upscaleKeyFor(g) : g.model_key;
+  const model = MODELS.find(m => m.key === key) || {};
+  const img2img = model.supports_img2img !== false;
+  const sizes = isFinal ? upscaleSizesFor(key, g) : [];
+  const restyle = isFinal && canRestyle(model);
+  // the model's own Faithful strength: how much a pass over a finished
+  // picture may change, where an upscale keeps it at ~0.3
+  const rsDef = (model.final && model.final.strength) || 0.5;
+  const zsel = card && card.querySelector("select.upsize");
+  const zwant = zsel && zsel.value ? +zsel.value : model.upscale_default_size;
+  const zdef = sizes.includes(zwant) ? zwant : sizes[0];
+  const own = addedLoras(g);
+  // the picture's own when it has some (a pass keeps them unless unticked
+  // here), else what was last picked for a pass on this model
+  const prior = own.length
+    ? own.map(l => ({ file: l.file, weight: l.weight, words: l.words || "" }))
+    : rememberedLoras(key);
+  const ownFiles = new Set(own.map(l => l.file));
+  return loraDialog({
+    keys: [key], prior,
+    heading: `LoRAs · ${isFinal ? (restyle ? "restyle or upscale" : "upscale") : "finish"} ${g.id.slice(0,6)} with ${esc(model.label || key)}`,
+    intro: `<div style="display:flex;gap:12px;align-items:flex-start;margin-bottom:10px">
+        <img src="/images/${g.session_id}/${g.id}.png" style="max-height:150px;max-width:150px;border-radius:8px;flex:none">
+        <p class="hint" style="margin:0">Tick the style and character LoRAs to render ${isFinal ? (restyle ? "the pass" : "the upscale") : "the final"} with, and how strongly${own.length ? `; the ones this ${isFinal ? "picture" : "draft"} was made with are ticked` : ""}. ${isFinal
+          ? `${restyle ? "<b>Restyle</b> redraws the picture at its own size, keeping its composition; the higher its strength, the more the LoRAs change. " : ""}An upscale keeps what the picture shows: a LoRA there changes texture, faces and colour, which suits a style, and keeps a character the picture already has. Neither puts a new character in.`
+          : "Finalize redraws from the prompt, so a LoRA has all its room there; Faithful keeps this draft's composition and lets a style restyle it."}
+          Everything made from the result keeps the same LoRAs.</p>
+      </div>`,
+    buttons: isFinal
+      ? `${sizes.length > 1 ? `<label class="num">size <select id="loraSize" style="background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:6px">${
+          sizes.map(z => `<option value="${z}"${z === zdef ? " selected" : ""}>${sizeLabel(z)}${sizeCost(z)}</option>`).join("")}</select></label>` : ""}
+         <button data-go="upscale" ${sizes.length ? "" : "disabled"} title="${sizes.length ? `Upscale to ${sizeLabel(zdef)} with the LoRAs ticked above` : "This picture is already as large as this model renders"}">Upscale</button>
+         ${restyle ? `<label class="num" title="How much Restyle may change: about 0.3 keeps nearly everything and shifts colour and texture, ${rsDef} is this model's Faithful, 0.7 redraws much of the picture.">restyle strength
+           <input type="number" id="restyleStrength" min="0.2" max="0.9" step="0.05" value="${rsDef}" style="width:58px"></label>
+         <button data-go="restyle" class="${sizes.length ? "secondary" : ""}" title="img2img over this picture at its own ${g.width}×${g.height}, with the LoRAs ticked above: no upscale">Restyle</button>` : ""}`
+      : `${img2img ? `<button data-go="faithful" title="img2img from this draft at high resolution, keeping its composition, with the LoRAs ticked above">Faithful</button>` : ""}
+         <button data-go="regen" class="${img2img ? "secondary" : ""}" title="Regenerate at high resolution from the prompt and seed, with the LoRAs ticked above">Finalize</button>
+         <button data-go="describe" class="secondary" title="Extract a detailed prompt from this draft first, then regenerate with the LoRAs ticked above; their trigger words are put back into the new prompt">Finalize+</button>`,
+    // A character this picture was not made with cannot be put into it by a
+    // pass that keeps its composition: Faithful at 0.5 blends the draft's
+    // figure with the LoRA's, and an upscale at ~0.3 barely touches it.
+    advice: ticked => {
+      const late = ticked.filter(r => r.kind === "character" && !ownFiles.has(r.file));
+      if (!late.length) return "";
+      const names = late.map(r => `<b>${esc(r.title)}</b>`).join(", ");
+      return `<p class="hint warn" style="margin:6px 0 0">${names} ${late.length > 1 ? "are characters" : "is a character"} this ${isFinal ? "picture" : "draft"} was not made with. ${isFinal
+        ? `An upscale keeps the figure it already has, so it will not become them${restyle ? "; Restyle comes back a blend of the two" : ""}.`
+        : "Faithful keeps the figure the draft drew without it and comes back a blend: <b>Finalize</b> redraws it whole. To keep a composition you like, tick the LoRA in the composer's <b>LoRA…</b> and draft with it."}</p>`;
+    },
+    onGo: async (go, picks, rows) => {
+      if (go === "describe" && llmVision === false) {
+        toast(`${$("#llmPicker").value} is text-only: switch to a vision LLM for Finalize+, or use plain Finalize`);
+        return false;
+      }
+      const tag = picks.length ? ` · ${picks.length === 1 ? (rows.find(r => r.file === picks[0].file) || {}).title : picks.length + " LoRAs"}` : "";
+      const v = $("#viewer");
+      if (go === "upscale") {
+        const size = +((v.querySelector("#loraSize") || {}).value || zdef);
+        const gen = await api(`/api/generations/${g.id}/upscale`, { method: "POST", body: { size, loras: picks } });
+        addRound(`Upscale ${gen.width}px${tag} · from ${g.id.slice(0,6)}`, [gen], true);
+      } else if (go === "restyle") {
+        const strength = Math.min(0.9, Math.max(0.2, +v.querySelector("#restyleStrength").value || rsDef));
+        // an empty prompt: the server takes the one the picture was drawn
+        // from. No steps either: it picks them by the picture's size
+        // (restyle_recipe), an upscaled one on the upscale's own schedule
+        const gen = await api(`/api/generations/${g.id}/edit`, { method: "POST", body: {
+          prompt: "", strength, model_key: key, full_size: true, loras: picks } });
+        addRound(`Restyle ${strength}${tag} · from ${g.id.slice(0,6)}`, [gen], true);
+      } else {
+        const gen = await api(`/api/generations/${g.id}/finalize`, { method: "POST", body: { mode: go, loras: picks } });
+        addRound(`Final${tag} · from ${g.id.slice(0,6)} · ${gen.steps} steps`, [gen], true);
+      }
+      rememberLoras(key, picks);
+      return true;
+    },
+  });
 }
 
 // Clip lengths come from the model: each family has its own frame grid (Wan
@@ -5261,7 +5716,7 @@ function showCombine(firstId, secondId) {
         The scene comes back at a little under a megapixel — Upscale it afterwards for more.
         About two minutes with ${esc(INSTRUCT_MODEL ? INSTRUCT_MODEL.label : "the edit model")}.</p>
       <div class="row" style="margin-top:10px">
-        <label class="num" title="Denoising steps. Seeded from the edit model: 4 with its Lightning LoRA, 16 without.">steps
+        <label class="num" title="Denoising steps. Seeded from the edit model: 12 on Qwen Image 2.1 Turbo; on Qwen Edit, 4 with its Lightning LoRA and 16 without.">steps
           <input type="number" id="combSteps" value="${(INSTRUCT_MODEL && INSTRUCT_MODEL.final && INSTRUCT_MODEL.final.steps) || 4}" min="2" max="64">
         </label>
         <button id="combGo" title="Queue the combine">Combine</button>
@@ -5330,7 +5785,7 @@ function showParams(g, all) {
       ${g.source_id ? `<p class="hint" style="margin:0 0 8px">Subject taken from
         <a class="chainLink fromLink" data-id="${g.source_id}">${g.source_id.slice(0,6)}</a></p>` : ""}
       <p class="hint" style="margin:0 0 14px">${opLabel(g)} · ${esc(modelLabel(g.model_key))} · seed ${g.seed} ·
-        ${g.width}×${g.height}${g.aspect && g.aspect !== "1:1" ? " · " + esc(g.aspect) : ""} · ${g.steps} steps · cfg ${g.cfg}${g.sampler ? " · " + esc(g.sampler) : ""}${(g.loras || []).length ? " · LoRA " + g.loras.map(l => esc(l.file.replace(/(_lora)?(_f16)?\.ckpt$/, "")) + (l.weight !== 1 ? " " + l.weight : "")).join(", ") : ""}${g.duration_s != null ? " · " + fmtDur(g.duration_s) : ""}</p>
+        ${g.width}×${g.height}${g.aspect && g.aspect !== "1:1" ? " · " + esc(g.aspect) : ""} · ${g.steps} steps · cfg ${g.cfg}${g.sampler ? " · " + esc(g.sampler) : ""}${(g.loras || []).length ? " · LoRA " + g.loras.map(l => esc(l.label || l.file.replace(/(_lora)?(_f16)?\.ckpt$/, "")) + (l.weight !== 1 ? " " + l.weight : "")).join(", ") : ""}${g.duration_s != null ? " · " + fmtDur(g.duration_s) : ""}</p>
       ${g.published_at ? `<p class="hint" style="margin:-8px 0 14px">Sent to Civitai on ${esc(new Date(g.published_at).toLocaleString())} ·
         <a class="fromLink" href="https://civitai.com/posts/${g.published_post_id}" target="_blank" rel="noopener">post ${g.published_post_id} ↗</a></p>` : ""}
       <button id="copyPrompt" title="Copy this image's full prompt to the clipboard">Copy prompt</button>

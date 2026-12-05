@@ -954,7 +954,12 @@ models:
     # smooth-skinned where the 1024 one has pores and stray hairs
     # (research/draft-size/qwen-image-21-turbo). The 768 draft itself also
     # carries a faint lattice on fine texture. ~46s against ~30s.
-    draft: { size: 1024, steps: 8 }
+    #
+    # 12 steps, not the 8 those timings were taken at: 8 is too few for a
+    # draft on this checkpoint, the same call as its editor
+    # (qwen-edit-21-turbo). Set from use, not a sweep; about half as long
+    # again a draft (~63s at 8).
+    draft: { size: 1024, steps: 12 }
     # 1536, Draw Things' own size, and not 1024: at 1024 the final had nothing
     # to add -- a Finalize of a 1024/8 draft came back pixel-identical to it,
     # and a Faithful over it (16 steps at 0.5 on a finished picture)
@@ -962,7 +967,12 @@ models:
     # 1536 a Finalize is a new, sharper picture from the same seed (~108s,
     # Laplacian 355-466), and the Faithful keeps the draft's picture enlarged
     # without overcooking it (~75s, 88-170) (research/qwen21-final-1536/).
-    final: { size: 1536, steps: 8, strength: 0.5 }
+    #
+    # 12 steps, not the 8 all of that was measured at, for the draft's
+    # reason above: 8 is too few on this checkpoint. Set from use, not a
+    # sweep. A Faithful keeps parity with it, so it runs 24 at 0.5 where it
+    # ran 16; both about half as long again.
+    final: { size: 1536, steps: 12, strength: 0.5 }
     upscale: { size: 2048, steps: 4, strength: 0.3 }
     # Untiled 2048 comes back at 0.985 correlation with its source (tiled
     # 0.986, slower), so no tiling.
@@ -1001,7 +1011,12 @@ models:
     # qwen-edit's default, and for its reason: an edit instruction is short
     prompt_budget: { full: 240, fading: 600 }
     draft: { size: 1024, steps: 8 }
-    final: { size: 1024, steps: 8, strength: 1.0 }
+    # 12, not the 8 the timings above were taken at: 12 is the least an
+    # edit needs. Set from use rather than a sweep -- after a week of 8 the
+    # dialog's steps were raised by hand to 12 on nearly every edit, 14-16 on
+    # a few. About 85-110s an edit at 896x1216. Every dialog that takes an
+    # editor seeds its steps from here.
+    final: { size: 1024, steps: 12, strength: 1.0 }
     # the generator's; an editor never upscales its own output
     # (Registry.upscale_candidates), the drawing checkpoint does
     upscale: { size: 2048, steps: 4, strength: 0.3 }

@@ -72,6 +72,71 @@ By default an image is upscaled by the model that made it. You can choose
 another in the picker next to the button, for a change of style or a faster
 model, but expect the fine detail to change: softer faces, blurrier foliage.
 
+## Style and character LoRAs in detail
+
+**What is listed.** Every LoRA file in Draw Things' models folder that Draw
+Things has an entry for: the ones you imported and the ones downloaded from its
+own list. A file with no entry has no recorded base, so it isn't offered. Left
+out: speed LoRAs (Lightning, Hyper, DMD2, Turbo, LCM, anything named for a
+step count) and any LoRA a model already runs with. The ⚙ dialog handles both.
+Up to six can go on one picture.
+
+**What fits.** Draw Things records the base each LoRA and each model was built
+on, and a LoRA is offered only on a model with the same one. That check can't
+tell an Illustrious LoRA from a Pony or plain-SDXL one, because all three are
+SDXL to Draw Things. An Illustrious character on a photographic SDXL merge
+runs, just not well. The **trained on** note beside each LoRA comes from
+Civitai and is the thing to check.
+
+**Name and trigger words.** Draw Things names an import after the file you
+downloaded, so the lookup searches Civitai for that name. It accepts a result
+only when one version of it was made for this base *and* downloads under this
+exact file name. Two such versions, say two Elaina LoRAs both shipped as
+`elaina.safetensors`, count as a guess: you are asked to pick. A page you paste
+gives the version whose file is yours, else its newest for your LoRA's base.
+A page or version made for another base is refused, with the reason: a
+creator's page for one base is often a different file from the same
+character's LoRA for another. The answer is
+kept in `loras.json` in your data folder. An unfound LoRA is searched again
+only after an update improves the search. To look one up again, paste its link or clear it with an empty link.
+A Civitai *model* page holds several versions, so its newest version for your
+LoRA's base is taken. Paste the version's own link to name a different one.
+
+**The author's strength.** Read from the LoRA's Civitai page when it is
+identified, and once for a LoRA identified before this existed. **author uses**
+is the strength the LoRA had in the generation data of the example pictures its
+author posted with that version. It is a range when they differ, and the slider
+starts at the middle value. Pictures without generation data aren't counted, so
+a LoRA whose author posted none shows no number. The quoted lines are the
+sentences of the author's description that give a weight in numbers, as
+written; when it says the same thing in two languages, the English is shown.
+A strength you set in Draw Things' own LoRA settings wins over the author's.
+Civitai has a "recommended strength" setting of its own, but it can't be read
+from outside the site, so it isn't shown.
+
+**Where trigger words go.** After the model's opener and before the rest of
+the prompt, where a tag model weighs them most and where LoRA authors put
+them. A phrase already in the prompt, in any case, is skipped. **Finalize+**
+rewrites the prompt from the draft, then puts them back.
+
+**What carries them on.** Faithful, Finalize, Finalize+, Upscale, Fix faces,
+a rectangle edit and **More like this** take the picture's LoRAs, and a **2x
+fast** copy passes them on to whatever is made from it. So does an upscale through another model, minus any that
+don't fit that model. An edit by instruction doesn't: the instruction editor
+is a different model. Upscaling its result goes back to the original picture's
+LoRAs.
+
+**Restyle.** It runs on the model that drew the picture, at the picture's own
+size up to what that model can render, from the prompt the picture was drawn
+from plus the ticked LoRAs' trigger words. The LoRAs you tick replace the
+picture's own, and with none ticked it runs without any. The steps are scaled
+up for the strength, as a Faithful's are, so a lower strength isn't a
+shorter, rougher pass. A picture that has been upscaled is redrawn on the
+upscale's steps instead, which keeps the wait near an upscale's; there a
+higher strength is a longer pass. The result is an edit card, and everything made from it
+keeps its LoRAs. A trigger word of a LoRA you untick stays in the prompt;
+remove it with **Edit** if it matters.
+
 ## Why a pose change doesn't animate on FusionX
 
 FusionX moves the pixels of the first frame. It has no idea of a body or
